@@ -1216,7 +1216,8 @@ async function mockChannel(kind: ChannelKind, mode: "all" | "r18"): Promise<Brow
     follow: section("follow"),
     recommend: section("recommend"),
     ranking: section("ranking", true),
-    new_post: section("new"),
+    // Pixiv 实测仅插画频道返回非空最新投稿；漫画无此字段、小说登录态返回空数组
+    new_post: kind === "illustration" ? section("new") : { items: [], total: null, next_page: null },
     tag_sections: tagSections,
     trending_tags: trendingTags,
     ranking_date: todayYmd(),

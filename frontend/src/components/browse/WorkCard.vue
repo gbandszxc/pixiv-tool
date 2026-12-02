@@ -3,7 +3,7 @@
  * 作品卡片：封面 + 标题（两行省略）+ 作者行 + 左上角徽标（页数 + R-18/R-18G，各自独立并列）。
  * 整卡可点击（emit click），键盘可聚焦；无阴影，hover 用 8% primary 状态层（DESIGN.md）。
  */
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { pxSrc, thumbSrc, type BrowseWorkItem } from "../../api/browse";
 import { useThumbTier } from "../../composables/useThumbTier";
@@ -20,6 +20,8 @@ const props = defineProps<{
   hooks?: boolean;
   /** 显示「取消收藏」快捷动作（收藏页卡片；无 bookmarkId 的条目由父级控制不传） */
   removable?: boolean;
+  /** 混排等高槽位：小说封面在 1:1 衬底框内居中完整展示 1:1.4 书封，与插画卡同行齐平 */
+  uniformCover?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -34,8 +36,9 @@ const fillLabel = computed(() =>
   props.item.kind === "novel" ? t("browse.hooks.fillNovelForm") : t("browse.hooks.fillIllustForm")
 );
 
-/** 小说封面为 1:1.4 竖版，其余按 1:1 方形展示。 */
-const portrait = computed(() => props.item.kind === "novel");
+/** 纯小说列表保持 1:1.4 竖版；混排槽位（uniformCover）走 1:1 居中画框以对齐同行插画卡。 */
+const portrait = computed(() => props.item.kind === "novel" && !props.uniformCover);
+const novelFramed = computed(() => props.item.kind === "novel" && !!props.uniformCover);
 
 /** 页数徽标：多图（>1）恒显示，插画与漫画同口径，不因 R-18 让位。 */
 const pageBadge = computed(() => (props.item.page_count > 1 ? `${props.item.page_count}P` : ""));
@@ -51,31 +54,95 @@ const restrictBadge = computed(() => {
 const gridTier = useThumbTier("thumb_quality_grid");
 
 /**
+ * 非方形源图（小说 / novel-cover-master / _master1200 等）在 Pixiv CDN 下，
+ * `250x250_80_a2` 返回顶对齐方裁，`540x540_70` 返回原比例完整图（如 384×540 / 260×540）；
+ * 若先显示方裁小图再切换原比例大图，会触发构图骤变或缩放闪跳，故此类封面跳过 small 预览直取设定档位。
+ */
+const skipSmallPreview = computed(() => {
+  if (props.item.kind === "novel") return true;
+  const cover = props.item.cover ?? "";
+  return /\/novel-cover-master\/|_master1200\./i.test(cover);
+});
+
+/**
  * 改写后地址（含 novel-cover 等路径）一旦 404，回落到接口给的原始 URL 重试一次；
- * 小图先显示，设定档位就绪后覆盖；高清失败保留小图并尝试原始 URL。
- * 封面或档位变化时重置所有状态。
+ * 方形缩略图先显示 small，设定档位离线 decode 完成后再覆盖并滞后两帧卸载小图，避免异步解码空帧闪烁；
+ * 仅在 cover 或档位实际值变化时重置状态（watch 元组，避免数组字面量在父列表刷新时误重置）。
  */
 const previewFailed = ref(false);
 const coverFailed = ref(false);
 const previewLoaded = ref(false);
 const coverLoaded = ref(false);
+const previewRemoved = ref(false);
+let upgradeSeq = 0;
+let removePreviewFrame = 0;
+
+function cancelPreviewRemoval(): void {
+  if (removePreviewFrame) {
+    cancelAnimationFrame(removePreviewFrame);
+    removePreviewFrame = 0;
+  }
+}
+
 const coverSrc = computed(() => coverFailed.value ? pxSrc(props.item.cover) : thumbSrc(props.item.cover, gridTier.value));
-const previewSrc = computed(() => previewFailed.value ? coverSrc.value : thumbSrc(props.item.cover, "small"));
+const previewSrc = computed(() =>
+  skipSmallPreview.value || previewFailed.value ? coverSrc.value : thumbSrc(props.item.cover, "small")
+);
 
 function onPreviewError(): void {
-  if (previewFailed.value) coverFailed.value = true;
+  if (skipSmallPreview.value || previewFailed.value) coverFailed.value = true;
   else previewFailed.value = true;
 }
 
-watch(
-  () => [props.item.cover, gridTier.value],
-  () => {
-    previewFailed.value = false;
-    coverFailed.value = false;
-    previewLoaded.value = false;
-    coverLoaded.value = false;
+function finishCoverUpgrade(token: number, deferRemovePreview: boolean): void {
+  if (token !== upgradeSeq) return;
+  coverLoaded.value = true;
+  if (!deferRemovePreview) {
+    previewRemoved.value = true;
+    return;
   }
-);
+  cancelPreviewRemoval();
+  removePreviewFrame = requestAnimationFrame(() => {
+    removePreviewFrame = requestAnimationFrame(() => {
+      removePreviewFrame = 0;
+      if (token === upgradeSeq) previewRemoved.value = true;
+    });
+  });
+}
+
+function onCoverLoad(event: Event): void {
+  const token = ++upgradeSeq;
+  const img = event.currentTarget as HTMLImageElement | null;
+  if (img && img.naturalWidth > 0 && typeof img.decode === "function") {
+    void img
+      .decode()
+      .catch(() => {})
+      .finally(() => finishCoverUpgrade(token, true));
+    return;
+  }
+  finishCoverUpgrade(token, false);
+}
+
+function onCoverError(): void {
+  upgradeSeq += 1;
+  cancelPreviewRemoval();
+  coverFailed.value = true;
+}
+
+watch([() => props.item.cover, gridTier], () => {
+  upgradeSeq += 1;
+  cancelPreviewRemoval();
+  previewFailed.value = false;
+  coverFailed.value = false;
+  previewLoaded.value = false;
+  coverLoaded.value = false;
+  previewRemoved.value = false;
+});
+
+onBeforeUnmount(() => {
+  upgradeSeq += 1;
+  cancelPreviewRemoval();
+});
 
 function handleClick(): void {
   if (props.disabled) return;
@@ -105,30 +172,32 @@ function handleFillForm(): void {
       @keydown.enter.prevent="handleClick"
       @keydown.space.prevent="handleClick"
     >
-      <div class="cover" :class="{ portrait }">
-        <img
-          v-if="item.cover && !coverLoaded"
-          :key="previewSrc"
-          :src="previewSrc"
-          alt=""
-          :loading="priority ? 'eager' : 'lazy'"
-          :fetchpriority="priority ? 'high' : 'auto'"
-          decoding="async"
-          @load="previewLoaded = true"
-          @error="onPreviewError"
-        />
-        <img
-          v-if="previewLoaded && coverSrc !== previewSrc"
-          v-show="coverLoaded"
-          :key="coverSrc"
-          class="cover-upgrade"
-          :src="coverSrc"
-          alt=""
-          fetchpriority="low"
-          decoding="async"
-          @load="coverLoaded = true"
-          @error="coverFailed = true"
-        />
+      <div class="cover" :class="{ portrait, 'novel-framed': novelFramed }">
+        <div :class="novelFramed ? 'novel-book-frame' : 'cover-media'">
+          <img
+            v-if="item.cover && !previewRemoved"
+            :key="previewSrc"
+            :src="previewSrc"
+            alt=""
+            :loading="priority ? 'eager' : 'lazy'"
+            :fetchpriority="priority ? 'high' : 'auto'"
+            decoding="async"
+            @load="previewLoaded = true"
+            @error="onPreviewError"
+          />
+          <img
+            v-if="previewLoaded && coverSrc !== previewSrc"
+            v-show="coverLoaded"
+            :key="coverSrc"
+            class="cover-upgrade"
+            :src="coverSrc"
+            alt=""
+            fetchpriority="low"
+            decoding="sync"
+            @load="onCoverLoad"
+            @error="onCoverError"
+          />
+        </div>
         <span v-if="pageBadge || restrictBadge" class="badges">
           <span v-if="pageBadge" class="badge">{{ pageBadge }}</span>
           <span v-if="restrictBadge" class="badge restricted">{{ restrictBadge }}</span>
@@ -295,6 +364,31 @@ function handleFillForm(): void {
 
 .cover.portrait {
   aspect-ratio: 1 / 1.4;
+}
+
+.cover.novel-framed {
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-sm);
+  background: var(--md-sys-color-surface-container);
+}
+
+.novel-book-frame {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 1 / 1.4;
+  max-width: 100%;
+  border-radius: var(--space-xs);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container));
+}
+
+.cover-media {
+  position: absolute;
+  inset: 0;
 }
 
 .cover img {

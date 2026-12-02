@@ -35,17 +35,10 @@ const props = withDefaults(
      * 不显示「没有更多」），翻页完全由父级 AppPagination 驱动。
      */
     paginated?: boolean;
-    /**
-     * 页码分页每页条数（列数档位取其因数保证每行排满）：
-     * 20 → 2 / 4 / 5 / 10 列；30（小说搜索）→ 2 / 3 / 5 / 6 / 10 列。
-     * 非分页的定长网格也可传该值并配合 tiered 启用档位（频道页 12 条板块）。
-     */
-    pageSize?: number;
-    /**
-     * 非分页定长网格显式启用列数档位（styles/tiered-grid.css，容量 = pageSize）；
-     * paginated 模式自动启用。默认关闭，无限滚动网格保持 auto-fill 不受影响。
-     */
-    tiered?: boolean;
+    /** 混排等高槽位：透传给 WorkCard，使混排小说以 1:1 居中画框与方形插画同行齐平。 */
+    uniformCover?: boolean;
+    /** 骨架封面是否使用 1:1.4 竖版比例（仅纯小说列表开启，避免混排骨架参差）。 */
+    skeletonPortrait?: boolean;
   }>(),
   {
     loading: false,
@@ -57,8 +50,8 @@ const props = withDefaults(
     removable: false,
     hideR18Hint: false,
     paginated: false,
-    pageSize: 20,
-    tiered: false,
+    uniformCover: false,
+    skeletonPortrait: false,
   }
 );
 
@@ -70,15 +63,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-
-/**
- * 列数档位 class（styles/tiered-grid.css）：paginated 自动启用，容量 = pageSize
- * （搜索页 20 / 30）；非分页定长网格（频道页 12 条板块）经 tiered 显式启用。
- * 档位由宿主 container-type 查询容器宽度驱动，无容器时退回基础 auto-fill。
- */
-const gridTierClass = computed(() =>
-  props.paginated || props.tiered ? ["tiered-grid", `cap-${props.pageSize}`] : []
-);
 
 /** 频道页覆盖只影响本实例，避免全局开关再次隐藏手动选中的作品。 */
 const r18Filter = useGlobalR18Filter();
@@ -151,9 +135,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="work-grid-wrap">
     <!-- 首屏骨架：纯 surface-container 色块，不做闪烁动画（DESIGN.md 克制动效 / reduced-motion） -->
-    <div v-if="loading && !visibleItems.length" class="work-grid" :class="[{ paginated }, gridTierClass]" aria-hidden="true">
+    <div v-if="loading && !visibleItems.length" class="work-grid unified-work-grid" :class="{ paginated }" aria-hidden="true">
       <div v-for="n in skeletonCount" :key="n" class="skeleton-card">
-        <div class="skeleton-cover" :class="{ portrait: n % 5 === 0 }"></div>
+        <div class="skeleton-cover" :class="{ portrait: skeletonPortrait }"></div>
         <div class="skeleton-line w70"></div>
         <div class="skeleton-line w45"></div>
       </div>
@@ -180,7 +164,7 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div class="work-grid" :class="[{ paginated }, gridTierClass]">
+      <div class="work-grid unified-work-grid" :class="{ paginated }">
         <WorkCard
           v-for="(item, index) in visibleItems"
           :key="`${item.kind}:${item.id}`"
@@ -188,13 +172,14 @@ onBeforeUnmount(() => {
           :priority="index < 12"
           :hooks="hooks"
           :removable="removable && !!item.bookmarkId"
+          :uniform-cover="uniformCover"
           @click="emit('select', item)"
           @remove-bookmark="emit('remove-bookmark', item)"
         />
         <!-- 追加页骨架：与首屏同款色块 -->
         <template v-if="loadingMore">
           <div v-for="n in 6" :key="`more-${n}`" class="skeleton-card" aria-hidden="true">
-            <div class="skeleton-cover" :class="{ portrait: n % 5 === 0 }"></div>
+            <div class="skeleton-cover" :class="{ portrait: skeletonPortrait }"></div>
             <div class="skeleton-line w70"></div>
             <div class="skeleton-line w45"></div>
           </div>
@@ -214,6 +199,7 @@ onBeforeUnmount(() => {
 .work-grid-wrap {
   position: relative;
   min-height: 240px;
+  container-type: inline-size;
 }
 
 /* 读屏专用播报行：视觉隐藏但保留在可访问性树（display:none / visibility:hidden 均不播报）。
@@ -227,28 +213,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.work-grid {
-  display: grid;
-  /* 基础列（渐进增强兜底）：paginated / tiered 网格的列数档位由全局
-   * styles/tiered-grid.css 按容器查询接管（paginated 自动、tiered 显式启用），
-   * 无容器宿主时保持本条 auto-fill 不变。 */
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-md) var(--space-lg);
-}
-
-/* 大屏最小卡宽升级只作用于非档位网格：tiered 网格列数由全局档位表全权接管，
- * 不再叠加 auto-fill 媒体查询（否则会在宽屏压掉档位列数）。 */
-@media (min-width: 1440px) {
-  .work-grid:not(.paginated):not(.tiered-grid) {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  }
-}
-
-@media (min-width: 1920px) {
-  .work-grid:not(.paginated):not(.tiered-grid) {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  }
-}
+/* 网格轨道与间距由全局 styles/work-grid.css 的 .unified-work-grid 统一定义。 */
 
 .skeleton-card {
   padding: var(--space-xs);

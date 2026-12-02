@@ -4,15 +4,14 @@ import BrowseNavigation from "../../components/navigation/BrowseNavigation.vue";
  * 浏览·访问历史页（browse-history-ui-v1）—— 宫格回显浏览过的插画 / 漫画 / 小说。
  *
  * - 头部：返回 + 标题 + 右侧「刷新」与 danger「清空历史」；
- * - 宫格：历史行 → WorkCard（自绘网格，页码分页，与无限滚动不兼容的 WorkGrid 不用）；
+ * - 宫格：历史行 → WorkCard（统一 184px 基线网格 + 按列数对齐的分页容量选项）；
  * - 状态：骨架 / 错误重试 / 空态（插画占位 + 引导文案）；
- * - 分页：AppPagination 已知总页数模式，默认 20/页（20/50/100），容量切换回第 1 页；
- * - 清空：原生 dialog 二次确认 → 成功后通知 + 回第 1 页 + 重新加载；
+ * - 分页：AppPagination 已知总页数模式，容量围绕 24/48/96 对齐当前列数，容量切换回第 1 页；
  * - 类别筛选：全部 / 插画 / 漫画 / 小说胶囊（默认全部），切换回第 1 页重新加载；
  * - 进入自动刷新：KeepAlive 下 onActivated 每次激活都重新加载（筛选与页码保留）；
  * - 数据来自历史行（非 BrowseWorkItem），仅展示，不做单条删除 / 搜索。
  */
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import PageBackButton from "../../components/navigation/PageBackButton.vue";
@@ -20,6 +19,7 @@ import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
 import WorkCard from "../../components/browse/WorkCard.vue";
 import AppPagination from "../../components/common/AppPagination.vue";
 import { filterByR18, useGlobalR18Filter } from "../../components/browse/r18Filter";
+import { gridPageSizeOptions, useGridColumns } from "../../composables/useGridColumns";
 import {
   browseHistoryClear,
   browseHistoryList,
@@ -33,17 +33,15 @@ import { HISTORY_RESTORED_EVENT } from "../../api/sync";
 const { t } = useI18n();
 const router = useRouter();
 
-const PAGE_SIZE_OPTIONS = [20, 50, 100];
 /** 类别筛选值：all = 全部（不传 kind）。 */
 type HistoryKind = "all" | "illust" | "manga" | "novel";
+const pageEl = ref<HTMLElement | null>(null);
+const { cols, measure } = useGridColumns(pageEl, { debounceMs: 150 });
 const page = ref(1);
-const pageSize = ref(20);
-/**
- * 宫格列数档位 class（styles/tiered-grid.css）：列数取每页条数的因数
- * （20 → 2/4/5/10；50 → 2/5/10；100 → 2/4/5/10），容量切换随 pageSize 联动；
- * 查询容器是页面宿主 .browse-history。
- */
-const gridTierClass = computed(() => ["tiered-grid", `cap-${pageSize.value}`]);
+/** 容量档位索引：围绕 24/48/96 对齐当前网格列数的三档整数倍。 */
+const pageSizeTier = ref<0 | 1 | 2>(0);
+const pageSizeOptions = computed(() => gridPageSizeOptions(cols.value));
+const pageSize = computed(() => pageSizeOptions.value[pageSizeTier.value]);
 const kind = ref<HistoryKind>("all");
 const items = ref<BrowseHistoryItem[]>([]);
 const total = ref(0);
@@ -119,7 +117,8 @@ async function load(): Promise<void> {
 /** 容量切换回第 1 页（页码变化已由 v-model:current-page 回写）。 */
 function onPagerChange({ pageSize: nextSize }: { page: number; pageSize: number | undefined }): void {
   if (nextSize !== undefined && nextSize !== pageSize.value) {
-    pageSize.value = nextSize;
+    const idx = pageSizeOptions.value.indexOf(nextSize);
+    if (idx === 0 || idx === 1 || idx === 2) pageSizeTier.value = idx;
     page.value = 1;
   }
   void load();
@@ -154,18 +153,32 @@ function openWork(item: BrowseWorkItem): void {
 onActivated(load);
 // 云端恢复导入历史后回到第 1 页重拉；页面在 KeepAlive 中未激活时只复位页码，待激活时由 onActivated 加载。
 const viewActive = ref(true);
+let mounted = false;
 onDeactivated(() => { viewActive.value = false; });
 onActivated(() => { viewActive.value = true; });
+watch(cols, (nextCols, prevCols) => {
+  if (!mounted || !viewActive.value || nextCols === prevCols) return;
+  const prevSize = gridPageSizeOptions(prevCols)[pageSizeTier.value];
+  const nextSize = gridPageSizeOptions(nextCols)[pageSizeTier.value];
+  if (prevSize === nextSize) return;
+  const startIdx = (page.value - 1) * prevSize;
+  page.value = Math.floor(startIdx / nextSize) + 1;
+  void load();
+});
 function onHistoryRestored(): void {
   page.value = 1;
   if (viewActive.value) void load();
 }
-onMounted(() => window.addEventListener(HISTORY_RESTORED_EVENT, onHistoryRestored));
+onMounted(() => {
+  measure();
+  mounted = true;
+  window.addEventListener(HISTORY_RESTORED_EVENT, onHistoryRestored);
+});
 onBeforeUnmount(() => window.removeEventListener(HISTORY_RESTORED_EVENT, onHistoryRestored));
 </script>
 
 <template>
-  <div class="page-view browse-history">
+  <div ref="pageEl" class="page-view browse-history">
     <div class="app-page-head">
       <div class="browse-list-header">
         <div class="page-heading">
@@ -202,9 +215,9 @@ onBeforeUnmount(() => window.removeEventListener(HISTORY_RESTORED_EVENT, onHisto
     </div>
 
     <!-- 首屏骨架：纯 surface-container 色块，无闪烁动画（对齐 WorkGrid 骨架规范） -->
-    <div v-if="loading && !cards.length" class="history-grid" :class="gridTierClass" aria-hidden="true">
-      <div v-for="n in 12" :key="n" class="skeleton-card">
-        <div class="skeleton-cover" :class="{ portrait: n % 5 === 0 }"></div>
+    <div v-if="loading && !cards.length" class="history-grid unified-work-grid" aria-hidden="true">
+      <div v-for="n in Math.min(pageSize, 24)" :key="n" class="skeleton-card">
+        <div class="skeleton-cover" :class="{ portrait: kind === 'novel' }"></div>
         <div class="skeleton-line w70"></div>
         <div class="skeleton-line w45"></div>
       </div>
@@ -228,12 +241,13 @@ onBeforeUnmount(() => window.removeEventListener(HISTORY_RESTORED_EVENT, onHisto
       <p v-if="hiddenCount > 0" class="state-text">{{ t("common.browseR18Hidden", { count: hiddenCount }) }}</p>
     </div>
 
-    <div v-else class="history-grid" :class="gridTierClass">
+    <div v-else class="history-grid unified-work-grid">
       <WorkCard
         v-for="(card, index) in cards"
         :key="card.key"
         :item="card.item"
         :priority="index < 12"
+        :uniform-cover="kind === 'all'"
         @click="openWork(card.item)"
       />
     </div>
@@ -243,7 +257,7 @@ onBeforeUnmount(() => window.removeEventListener(HISTORY_RESTORED_EVENT, onHisto
       v-model:current-page="page"
       :total="total"
       :page-size="pageSize"
-      :page-size-options="PAGE_SIZE_OPTIONS"
+      :page-size-options="pageSizeOptions"
       :disabled="loading"
       @change="onPagerChange"
     />
@@ -317,16 +331,9 @@ onBeforeUnmount(() => window.removeEventListener(HISTORY_RESTORED_EVENT, onHisto
   margin-top: var(--space-lg);
 }
 
-/* 页面宿主即宫格的档位查询容器：.history-grid（tiered-grid）列数按本元素实际宽度
- * 取每页条数的因数档（styles/tiered-grid.css），本条 auto-fill 仅作无容器兜底。 */
+/* 页面宿主容器上下文（供窄容器 <384px 2 列兜底查询）。 */
 .browse-history {
   container-type: inline-size;
-}
-
-.history-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--space-md) var(--space-lg);
 }
 
 .skeleton-card {

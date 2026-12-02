@@ -14,6 +14,7 @@
 > | §6 `/ajax/ranking/novel` 的 `date` 为 yyyymmdd | 实为日文展示串（`2026年9月30日`），`prev_date`/`next_date` 恒 null | 后端归一为 yyyymmdd |
 > | §8 `/ajax/user/{id}?full=1` 含 `account` | 响应无 `account` 键（四种组合实测） | `pixiv_id` 恒空串，前端隐藏 @handle 行 |
 > | §7.1 / §7.2 详情 `seriesNavData.orderNumber` | 真实话序字段是 **`order`**（`prev`/`next` 内亦为 `order`），无 `orderNumber` 键 | 见下方 2026-11-15 勘误 |
+> | §2 `page.newPost` 三频道均有 36 条 | 仅 `illust` 返回 `newPost`；`manga` 无新投稿字段；`novel` 对应 `page.newNovels`（登录态实测 `[]`） | `parse_channel` 优先 `newPost` 兜底 `newNovels`；前端无数据时整体隐藏该板块 |
 
 > **2026-11-15 系列话序字段勘误**：§7.1 / §7.2 原把详情 `seriesNavData` 的话序字段记作 `orderNumber`，真实响应是 **`order`**（`prev` / `next` 内同样是 `order`）。已登录会话实测：小说 29589687（系列 16120153 第 5 话）`seriesNavData.order=5`、同系列 28216658 `order=4`；漫画系列 344074 的插画 151345796 / 151080152 / 150444309 分别 `order=18/17/16`。原 `parse_illust_detail` / `parse_novel_detail` 读不存在的 `orderNumber` 后 `unwrap_or(1)`，导致所有带系列作品都显示「第 1 话」（上一话导航也失效）。已按真实字段 `order` 解析并兼容旧名兜底，现行契约与回归映射见 `docs/PIXIV-API.md` §4.3 / §8.1。
 
@@ -111,7 +112,7 @@
 | `page.recommend.ids` | Array[id] | 推荐作品 id 列表（18 个） |
 | `page.recommend.details` | Object[id] | 每个推荐的 `{methods, score, seedIllustIds}` |
 | `page.ranking.items` / `page.ranking.date` | Array / string | 每日排行 id 列表（100 个）与榜单日期 `yyyymmdd` |
-| `page.newPost` | Array[id] | 本站最新投稿 id（36 个） |
+| `page.newPost` | Array[id] | 本站最新投稿 id（仅 `illust` 频道返回 36 个；`manga` 无此字段；`novel` 频道对应字段为 `page.newNovels`，匿名返回 8 个、登录态实测返回 `[]`） |
 | `page.trendingTags` | Array | 热门标签（含 `tag`/`translatedName`/`illustCount`） |
 | `page.tags` | Array | 潮流标签（导航上的话题标签） |
 | `page.recommendUser` | Array | 推荐用户 |

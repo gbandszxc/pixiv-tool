@@ -434,6 +434,7 @@ defineExpose({
         :error="pane.error"
         :loading-more="pane.loadingMore"
         :has-more="pane.hasMore"
+        :skeleton-portrait="pane.kind === 'novel'"
         @load-more="lists[pane.kind].loadMore()"
         @retry="lists[pane.kind].retry()"
         @select="openWork"

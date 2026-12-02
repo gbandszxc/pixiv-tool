@@ -121,6 +121,7 @@ function goWork(item: BrowseWorkItem): void {
       :error="error"
       :loading-more="loadingMore"
       :has-more="hasMore"
+      :skeleton-portrait="kind === 'novel'"
       @load-more="loadMore"
       @retry="retry"
       @select="goWork"

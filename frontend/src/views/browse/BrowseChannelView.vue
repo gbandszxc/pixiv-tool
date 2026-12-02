@@ -5,8 +5,8 @@ import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
 /**
  * 浏览·频道页（插画/漫画/小说三路由共用，props.kind 区分）：
  * browse_channel 一次性快照 → 纵向分区「已关注的新作 / 为你推荐 / 每日排行 / #标签推荐（仅插画）/
- * 最新投稿」+ 底部热门标签。各板块 WorkGrid 只展示前 12 条；排行榜板块附 ranking_date，
- * 「查看完整榜单」跳 /browse/ranking 并预选对应类型；标签点击 → 搜索页预填关键词。
+ * 最新投稿」+ 底部热门标签。各板块按当前网格列数做整行折叠（1–2 个完整满行）并提供「展开全部 / 收起」；
+ * 排行榜板块附 ranking_date，「查看完整榜单」跳 /browse/ranking 并预选对应类型；标签点击 → 搜索页预填关键词。
  */
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -20,6 +20,7 @@ import {
 import R18FilterBar from "../../components/browse/R18FilterBar.vue";
 import WorkGrid from "../../components/browse/WorkGrid.vue";
 import { filterByR18, useChannelR18Filter } from "../../components/browse/r18Filter";
+import { useGridColumns } from "../../composables/useGridColumns";
 
 const props = defineProps<{ kind: "illustration" | "manga" | "novel" }>();
 
@@ -49,15 +50,27 @@ async function load(): Promise<void> {
   }
 }
 
+/** 频道容器：测量当前列数，确保各板块默认按完整满行展示、不留末行残缺空白。 */
+const pageEl = ref<HTMLElement | null>(null);
+const { cols } = useGridColumns(pageEl);
+
+/** 板块折叠态（按板块 key 记忆）；切换频道或 R-18 筛选时重置。 */
+const expandedSections = ref<Record<string, boolean>>({});
+
 /** R-18 使用独立服务端频道；一般向与全部复用普通快照，只改变本地过滤。 */
 watch(
   [() => props.kind, serverMode],
   () => {
     data.value = null;
+    expandedSections.value = {};
     void load();
   },
   { immediate: true }
 );
+
+watch(filter, () => {
+  expandedSections.value = {};
+});
 
 onBeforeUnmount(() => { requestId++; });
 
@@ -67,30 +80,68 @@ const title = computed(() => {
   return t("nav.browseNovel");
 });
 
-/** 每板块最多展示 12 条（完整流量交给各独立页面）；先按档位过滤再截断。 */
-const SECTION_LIMIT = 12;
+/** 整行折叠条数：不满 1 行全显，否则取 1–2 个完整满行（避免末行残缺）。 */
+function foldedCount(total: number, c: number, maxRows = 2): number {
+  if (total <= c) return total;
+  return Math.max(1, Math.min(maxRows, Math.floor(total / c))) * c;
+}
 
-const followItems = computed<BrowseWorkItem[]>(() =>
-  filterByR18(data.value?.follow.items ?? [], filter.value).slice(0, SECTION_LIMIT)
+function isExpanded(key: string): boolean {
+  return Boolean(expandedSections.value[key]);
+}
+
+function toggleExpand(key: string): void {
+  expandedSections.value = {
+    ...expandedSections.value,
+    [key]: !expandedSections.value[key],
+  };
+}
+
+function canExpand(pool: BrowseWorkItem[]): boolean {
+  return pool.length > foldedCount(pool.length, cols.value);
+}
+
+function sectionSlice(key: string, pool: BrowseWorkItem[]): BrowseWorkItem[] {
+  return isExpanded(key) ? pool : pool.slice(0, foldedCount(pool.length, cols.value));
+}
+
+const followPool = computed<BrowseWorkItem[]>(() =>
+  filterByR18(data.value?.follow.items ?? [], filter.value)
 );
-const recommendItems = computed<BrowseWorkItem[]>(() =>
-  filterByR18(data.value?.recommend.items ?? [], filter.value).slice(0, SECTION_LIMIT)
+const recommendPool = computed<BrowseWorkItem[]>(() =>
+  filterByR18(data.value?.recommend.items ?? [], filter.value)
 );
+const rankingPool = computed<BrowseWorkItem[]>(() =>
+  filterByR18(data.value?.ranking.items ?? [], filter.value)
+);
+const newPostPool = computed<BrowseWorkItem[]>(() =>
+  filterByR18(data.value?.new_post.items ?? [], filter.value)
+);
+
+const followItems = computed<BrowseWorkItem[]>(() => sectionSlice("follow", followPool.value));
+const recommendItems = computed<BrowseWorkItem[]>(() => sectionSlice("recommend", recommendPool.value));
 const rankingItems = computed<BrowseWorkItem[]>(() =>
-  filterByR18(data.value?.ranking.items ?? [], filter.value).slice(0, SECTION_LIMIT)
+  rankingPool.value.slice(0, foldedCount(rankingPool.value.length, cols.value))
 );
-const newPostItems = computed<BrowseWorkItem[]>(() =>
-  filterByR18(data.value?.new_post.items ?? [], filter.value).slice(0, SECTION_LIMIT)
-);
-/** #标签推荐板块（插画频道特有）：先按档位过滤再各取 12 条；过滤后为空的板块整体隐藏。 */
+const newPostItems = computed<BrowseWorkItem[]>(() => sectionSlice("new_post", newPostPool.value));
+
+/** #标签推荐板块（插画频道特有）：先按档位过滤，过滤后为空的板块整体隐藏。 */
 const tagSections = computed(() =>
   (data.value?.tag_sections ?? [])
-    .map((section) => ({
-      tag: section.tag,
-      items: filterByR18(section.items, filter.value).slice(0, SECTION_LIMIT),
-    }))
-    .filter((section) => section.items.length > 0)
+    .map((section) => {
+      const pool = filterByR18(section.items, filter.value);
+      const key = `tag:${section.tag}`;
+      return {
+        key,
+        tag: section.tag,
+        pool,
+        items: sectionSlice(key, pool),
+      };
+    })
+    .filter((section) => section.pool.length > 0)
 );
+const skeletonPortrait = computed(() => props.kind === "novel");
+const skeletonCount = computed(() => cols.value * 2);
 const trendingTags = computed(() => data.value?.trending_tags ?? []);
 
 /** 当前档位下各板块合计隐藏的 R-18 条数（按快照全量计，不受 12 条展示上限影响）。 */
@@ -114,6 +165,14 @@ const hiddenCount = computed(() => {
 const rankingDate = computed(() => formatYmd(data.value?.ranking_date));
 /** 已关注板块仅在「已加载且为空」时整体隐藏；加载中仍显示骨架。 */
 const showFollow = computed(() => loading.value || followItems.value.length > 0);
+/**
+ * 最新投稿板块：Pixiv 仅插画频道返回非空 page.newPost；漫画频道无该字段，
+ * 小说频道登录态 page.newNovels 实测亦返回空数组。加载态只为插画频道预留骨架，
+ * 已加载且为空时整体隐藏（与已关注/标签板块同口径，避免底部误显「空空如也」）。
+ */
+const showNewPost = computed(
+  () => (loading.value && props.kind === "illustration") || newPostItems.value.length > 0
+);
 
 /** YYYYMMDD → YYYY-MM-DD（非法/缺失返回空串）。 */
 function formatYmd(ymd?: string | null): string {
@@ -140,7 +199,7 @@ function openTag(name: string): void {
 </script>
 
 <template>
-  <div class="page-view browse-channel">
+  <div ref="pageEl" class="page-view browse-channel">
     <div class="app-page-head">
       <div class="browse-list-header">
         <div class="page-heading"><PageBackButton /><h1 class="page-title">{{ title }}</h1></div>
@@ -163,15 +222,47 @@ function openTag(name: string): void {
       <section v-if="showFollow" class="channel-section">
         <div class="section-head">
           <h2 class="section-title">{{ t("browse.channel.followNew") }}</h2>
+          <md-text-button
+            v-if="canExpand(followPool)"
+            :aria-expanded="isExpanded('follow')"
+            @click="toggleExpand('follow')"
+          >
+            {{ isExpanded('follow') ? t("browse.channel.collapse") : t("browse.channel.expandAll", { count: followPool.length }) }}
+          </md-text-button>
         </div>
-        <WorkGrid :items="followItems" :loading="loading" :r18-filter="filter" hooks hide-r18-hint tiered :page-size="SECTION_LIMIT" @select="openWork" />
+        <WorkGrid
+          :items="followItems"
+          :loading="loading"
+          :r18-filter="filter"
+          :skeleton-count="skeletonCount"
+          :skeleton-portrait="skeletonPortrait"
+          hooks
+          hide-r18-hint
+          @select="openWork"
+        />
       </section>
 
       <section class="channel-section">
         <div class="section-head">
           <h2 class="section-title">{{ t("browse.channel.recommend") }}</h2>
+          <md-text-button
+            v-if="canExpand(recommendPool)"
+            :aria-expanded="isExpanded('recommend')"
+            @click="toggleExpand('recommend')"
+          >
+            {{ isExpanded('recommend') ? t("browse.channel.collapse") : t("browse.channel.expandAll", { count: recommendPool.length }) }}
+          </md-text-button>
         </div>
-        <WorkGrid :items="recommendItems" :loading="loading" :r18-filter="filter" hooks hide-r18-hint tiered :page-size="SECTION_LIMIT" @select="openWork" />
+        <WorkGrid
+          :items="recommendItems"
+          :loading="loading"
+          :r18-filter="filter"
+          :skeleton-count="skeletonCount"
+          :skeleton-portrait="skeletonPortrait"
+          hooks
+          hide-r18-hint
+          @select="openWork"
+        />
       </section>
 
       <section class="channel-section">
@@ -182,7 +273,16 @@ function openTag(name: string): void {
             <md-text-button @click="openRanking">{{ t("browse.channel.viewFullRanking") }}</md-text-button>
           </div>
         </div>
-        <WorkGrid :items="rankingItems" :loading="loading" :r18-filter="filter" hooks hide-r18-hint tiered :page-size="SECTION_LIMIT" @select="openWork" />
+        <WorkGrid
+          :items="rankingItems"
+          :loading="loading"
+          :r18-filter="filter"
+          :skeleton-count="skeletonCount"
+          :skeleton-portrait="skeletonPortrait"
+          hooks
+          hide-r18-hint
+          @select="openWork"
+        />
       </section>
 
       <!-- #标签推荐板块（官方 /illustration 同位置：排行之后、最新投稿之前；仅插画频道有数据） -->
@@ -192,15 +292,47 @@ function openTag(name: string): void {
             <span class="section-tag">#{{ section.tag }}</span>
             <span>{{ t("browse.channel.tagRecommendSuffix") }}</span>
           </h2>
+          <md-text-button
+            v-if="canExpand(section.pool)"
+            :aria-expanded="isExpanded(section.key)"
+            @click="toggleExpand(section.key)"
+          >
+            {{ isExpanded(section.key) ? t("browse.channel.collapse") : t("browse.channel.expandAll", { count: section.pool.length }) }}
+          </md-text-button>
         </div>
-        <WorkGrid :items="section.items" :loading="loading" :r18-filter="filter" hooks hide-r18-hint tiered :page-size="SECTION_LIMIT" @select="openWork" />
+        <WorkGrid
+          :items="section.items"
+          :loading="loading"
+          :r18-filter="filter"
+          :skeleton-count="skeletonCount"
+          :skeleton-portrait="skeletonPortrait"
+          hooks
+          hide-r18-hint
+          @select="openWork"
+        />
       </section>
 
-      <section class="channel-section">
+      <section v-if="showNewPost" class="channel-section">
         <div class="section-head">
           <h2 class="section-title">{{ t("browse.channel.newPost") }}</h2>
+          <md-text-button
+            v-if="canExpand(newPostPool)"
+            :aria-expanded="isExpanded('new_post')"
+            @click="toggleExpand('new_post')"
+          >
+            {{ isExpanded('new_post') ? t("browse.channel.collapse") : t("browse.channel.expandAll", { count: newPostPool.length }) }}
+          </md-text-button>
         </div>
-        <WorkGrid :items="newPostItems" :loading="loading" :r18-filter="filter" hooks hide-r18-hint tiered :page-size="SECTION_LIMIT" @select="openWork" />
+        <WorkGrid
+          :items="newPostItems"
+          :loading="loading"
+          :r18-filter="filter"
+          :skeleton-count="skeletonCount"
+          :skeleton-portrait="skeletonPortrait"
+          hooks
+          hide-r18-hint
+          @select="openWork"
+        />
       </section>
 
       <section v-if="trendingTags.length" class="channel-section">
@@ -225,9 +357,7 @@ function openTag(name: string): void {
 </template>
 
 <style scoped>
-/* 各板块是宫格的档位查询容器（container-type: inline-size）：板块内 WorkGrid
- * 以 tiered cap-12 定长启用列数档位，列数按板块实际宽度取 12 的因数档
- * 2/3/4/6 列（styles/tiered-grid.css） */
+/* 各板块作为内部 WorkGrid 的容器上下文（供窄容器 <384px 2 列兜底查询）。 */
 .channel-section {
   container-type: inline-size;
 }

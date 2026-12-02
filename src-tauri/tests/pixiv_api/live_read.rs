@@ -132,7 +132,9 @@ async fn live_home_street() {
 // ----------------------------------------------------------------------
 
 /// /ajax/top/{illust,manga,novel}：四大板块可解析（含 ranking 的 `{id,rank}`
-/// 对象条目）+ 热门标签形态 + 中英译名 + 榜单日期归一。
+/// 对象条目）+ 热门标签形态 + 中英译名 + 榜单日期归一；
+/// 实测（2026-12-03）：仅 illust 返回非空 `page.newPost`（36 条），manga 无新投稿字段，
+/// novel 在 `page.newNovels`（登录态实测返回空数组），parse_channel 兜底映射并容忍为空。
 #[tokio::test]
 #[ignore = "需要真实登录态与网络：./dev.ps1 test-live"]
 async fn live_channel_illust_manga_novel() {
@@ -153,6 +155,14 @@ async fn live_channel_illust_manga_novel() {
             }
         }
         assert!(section_items > 0, "{kind} 频道四大板块合计不应为空");
+
+        let new_post = common::assert_list_envelope(&channel["new_post"], &format!("{kind}.new_post"));
+        if kind == "illust" {
+            assert!(
+                !new_post.is_empty(),
+                "illust 频道 new_post（page.newPost）不应为空"
+            );
+        }
 
         // ranking 板块：实测原始 page.ranking.items 是 100 个 {"id","rank"} 对象，
         // 解析必须兼容对象形态（2026-10-01 修复前整块为空）；rank 一并带回。

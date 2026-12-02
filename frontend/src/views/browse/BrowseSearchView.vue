@@ -66,6 +66,7 @@ import { notify } from "../../ui/notify";
 import { parseBrowseInput, type ParsedBrowseInput } from "../../utils/parseInput";
 import { browseTargetPath } from "../../utils/pixivLinks";
 import { relativeTime as formatRelativeTime } from "../../utils/relativeTime";
+import { alignPageSizeToColumns, useGridColumns } from "../../composables/useGridColumns";
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -171,14 +172,21 @@ function sigOf(p: SearchParams): string {
   return [p.word, p.kind, p.order, p.mode, p.sMode, p.usersIri, p.creatorOnly].join("\u0000");
 }
 
-// ===== 结果列表（页码分页：接口每页条数按端点对齐，前端切显示页）=====
+// ===== 结果列表（页码分页：按网格列数对齐整行窗口，跨接口页缓存切片）=====
 
-/** 显示页条数（AppPagination 每页容量）：artworks 接口页 60 条切 3 页（20/页）；
- * novels 接口页 30 条整页显示（30/页，一接口页 = 一显示页，一页恰一次请求）；
- * 用户检索 10 人/页整页显示（一页恰一次请求）。 */
-const PAGE_SIZE = computed(() => (kind.value === "novel" ? 30 : kind.value === "user" ? 10 : 20));
-/** 一个接口页切成几个显示页。 */
-const SEGMENTS_PER_API_PAGE = computed(() => (kind.value === "novel" ? 1 : 3));
+const pageEl = ref<HTMLElement | null>(null);
+const { cols, measure } = useGridColumns(pageEl, { debounceMs: 150 });
+
+function searchPageSizeForCols(c: number, targetKind: SearchKind): number {
+  if (targetKind === "user") return 10;
+  const apiSize = targetKind === "novel" ? 30 : 60;
+  return alignPageSizeToColumns(24, c, { minRows: 2, maxItems: apiSize, mode: "nearest" });
+}
+
+/** 接口每页条数：artworks 60 / novels 30 / user 10。 */
+const API_PAGE_SIZE = computed(() => (kind.value === "novel" ? 30 : kind.value === "user" ? 10 : 60));
+/** 显示页条数（AppPagination 每页容量）：按当前列数取最接近 24 且 ≤ 接口页大小的整行数。 */
+const PAGE_SIZE = computed(() => searchPageSizeForCols(cols.value, kind.value));
 /** 接口页缓存上限（超出淘汰最旧；被淘汰页再访问时重新请求）。 */
 const MAX_API_PAGES = 30;
 
@@ -196,26 +204,29 @@ const apiPages = new Map<number, BrowseWorkItem[]>();
 /** 请求序号守卫：快速翻页 / 切条件时丢弃过期响应。 */
 let seq = 0;
 
-/** 显示页数：作品检索取 total÷显示页条数 与 lastPage×切分数 的较小值（pixiv 端硬上限）；
+/** 显示页数：作品检索取 total÷显示页条数 与 (lastPage×接口页大小)÷显示页条数 的较小值（pixiv 端硬上限）；
  * 用户检索无 lastPage，页数由 total 推导（后端同口径）。 */
 const pageCount = computed<number | null>(() => {
   const byTotal = total.value != null ? Math.ceil(total.value / PAGE_SIZE.value) : null;
   if (kind.value === "user") return byTotal;
-  const byLast = lastPage.value != null ? lastPage.value * SEGMENTS_PER_API_PAGE.value : null;
+  const byLast =
+    lastPage.value != null
+      ? Math.ceil((lastPage.value * API_PAGE_SIZE.value) / PAGE_SIZE.value)
+      : null;
   if (byTotal == null) return byLast;
   if (byLast == null) return byTotal;
   return Math.min(byTotal, byLast);
 });
 
-/** 加载当前显示页：作品检索命中接口页缓存直接切片，否则请求该接口页并缓存；
+/** 加载当前显示页：作品检索命中接口页缓存直接按整行窗口切片，缺失页按需拉取并缓存；
  * 用户检索一页一请求，不设缓存。 */
 async function load(): Promise<void> {
   const keyword = word.value.trim();
   if (!keyword) return;
   const token = ++seq;
-  loading.value = true;
-  error.value = "";
   if (kind.value === "user") {
+    loading.value = true;
+    error.value = "";
     try {
       const data = await browseUserSearch(keyword, {
         s_mode: userSModeOf(sMode.value),
@@ -237,44 +248,82 @@ async function load(): Promise<void> {
     if (token === seq) afterLoad();
     return;
   }
-  const apiPage = Math.ceil(page.value / SEGMENTS_PER_API_PAGE.value);
-  const offset = ((page.value - 1) % SEGMENTS_PER_API_PAGE.value) * PAGE_SIZE.value;
-  const cached = apiPages.get(apiPage);
-  if (cached) {
-    items.value = cached.slice(offset, offset + PAGE_SIZE.value);
-    loading.value = false;
-    afterLoad();
-    return;
-  }
-  try {
-    const data = await browseSearch(kind.value as "illust" | "manga" | "novel", keyword, {
-      order: order.value,
-      mode: mode.value,
-      s_mode: workSModeOf(sMode.value),
-      // users入り 档位过滤：空串 = 不过滤，不向后端传参
-      users_iri: usersIri.value || undefined,
-      // novel 走 novels 端点不带 type；illust/manga 走 artworks 端点并带 type
-      type: kind.value === "novel" ? undefined : kind.value,
-      page: apiPage,
-    });
-    if (token !== seq) return;
-    apiPages.set(apiPage, data.items);
-    if (apiPages.size > MAX_API_PAGES) {
-      apiPages.delete(apiPages.keys().next().value!);
+
+  const apiSize = API_PAGE_SIZE.value;
+  const size = PAGE_SIZE.value;
+  const start = (page.value - 1) * size;
+  const end = start + size;
+  const firstApiPage = Math.floor(start / apiSize) + 1;
+  const lastApiPage = Math.floor((end - 1) / apiSize) + 1;
+
+  const missingPages: number[] = [];
+  for (let ap = firstApiPage; ap <= lastApiPage; ap += 1) {
+    if (lastPage.value !== null && ap > lastPage.value) break;
+    const cached = apiPages.get(ap);
+    if (cached) {
+      if (lastPage.value === null && cached.length < apiSize) break;
+    } else {
+      missingPages.push(ap);
     }
-    total.value = data.total ?? null;
-    lastPage.value = data.last_page ?? null;
-    items.value = data.items.slice(offset, offset + PAGE_SIZE.value);
-  } catch (err) {
-    if (token !== seq) return;
-    items.value = [];
-    total.value = null;
-    lastPage.value = null;
-    error.value = errorMessage(err);
-  } finally {
-    if (token === seq) loading.value = false;
   }
-  if (token === seq) afterLoad();
+
+  if (missingPages.length > 0) {
+    loading.value = true;
+    error.value = "";
+    try {
+      for (const ap of missingPages) {
+        if (lastPage.value !== null && ap > lastPage.value) break;
+        const prev = apiPages.get(ap - 1);
+        if (lastPage.value === null && prev && prev.length < apiSize) break;
+        const data = await browseSearch(kind.value as "illust" | "manga" | "novel", keyword, {
+          order: order.value,
+          mode: mode.value,
+          s_mode: workSModeOf(sMode.value),
+          // users入り 档位过滤：空串 = 不过滤，不向后端传参
+          users_iri: usersIri.value || undefined,
+          // novel 走 novels 端点不带 type；illust/manga 走 artworks 端点并带 type
+          type: kind.value === "novel" ? undefined : kind.value,
+          page: ap,
+        });
+        if (token !== seq) return;
+        apiPages.set(ap, data.items);
+        if (apiPages.size > MAX_API_PAGES) {
+          apiPages.delete(apiPages.keys().next().value!);
+        }
+        total.value = data.total ?? total.value;
+        lastPage.value = data.last_page ?? lastPage.value;
+        if (data.last_page != null ? ap >= data.last_page : data.items.length < apiSize) {
+          break;
+        }
+      }
+    } catch (err) {
+      if (token !== seq) return;
+      items.value = [];
+      total.value = null;
+      lastPage.value = null;
+      error.value = errorMessage(err);
+      loading.value = false;
+      return;
+    } finally {
+      if (token === seq) loading.value = false;
+    }
+  } else {
+    loading.value = false;
+    error.value = "";
+  }
+
+  if (token !== seq) return;
+  const sliced: BrowseWorkItem[] = [];
+  for (let ap = firstApiPage; ap <= lastApiPage; ap += 1) {
+    const pageItems = apiPages.get(ap);
+    if (!pageItems) continue;
+    const pageOffset = (ap - 1) * apiSize;
+    const from = Math.max(0, start - pageOffset);
+    const to = Math.min(pageItems.length, end - pageOffset);
+    if (to > from) sliced.push(...pageItems.slice(from, to));
+  }
+  items.value = sliced;
+  afterLoad();
 }
 
 /** 受控 sMode ref 的值域收窄：按当前 kind 断言到对应端点取值（sigOf/URL 已保证）。 */
@@ -474,7 +523,17 @@ function applyQuery(): void {
   if (sig !== lastFetchedSig) runSearch(sig);
 }
 
-watch(() => route.query, applyQuery, { immediate: true });
+watch(() => route.query, applyQuery);
+
+watch(cols, (nextCols, prevCols) => {
+  if (kind.value === "user" || !word.value.trim() || !lastFetchedSig || loading.value) return;
+  const prevSize = searchPageSizeForCols(prevCols, kind.value);
+  const nextSize = searchPageSizeForCols(nextCols, kind.value);
+  if (prevSize === nextSize) return;
+  const startIdx = (page.value - 1) * prevSize;
+  page.value = Math.floor(startIdx / nextSize) + 1;
+  void load();
+});
 
 function buildQuery(): Record<string, string> {
   const p = currentParams();
@@ -763,6 +822,8 @@ async function deleteHistory(item: BrowseSearchHistoryItem): Promise<void> {
 }
 
 onMounted(() => {
+  measure();
+  applyQuery();
   void refreshHistory();
   document.addEventListener("pointerdown", onDocPointerDown);
 });
@@ -779,7 +840,7 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="page-view">
+  <div ref="pageEl" class="page-view">
     <div class="app-page-head">
       <div class="browse-list-header">
         <div class="page-heading"><PageBackButton /><h1 class="page-title">{{ t("nav.browseSearch") }}</h1></div>
@@ -944,13 +1005,14 @@ onActivated(() => {
       </span>
     </div>
 
-    <!-- 查询容器：供 WorkGrid 的分页列数档位（2/4/5/10 列）按实际内容宽度查询 -->
+    <!-- 作品网格：容器查询支撑窄容器兜底；分页窗口按列数整行对齐 -->
     <div v-if="kind !== 'user'" class="grid-host">
       <WorkGrid
         :items="sortedItems"
         :loading="loading"
         :error="error"
-        :page-size="PAGE_SIZE"
+        :skeleton-count="PAGE_SIZE"
+        :skeleton-portrait="kind === 'novel'"
         paginated
         @retry="load()"
         @select="goWork"
@@ -967,7 +1029,7 @@ onActivated(() => {
       @select="goUser"
     />
 
-    <!-- 页码分页（插画/漫画 20 条/页 = 接口页 60 条切 3 页；小说 30 条/页 = 接口页整页；
+    <!-- 页码分页（插画/漫画按当前列数对齐 24 附近整行数从 60 条接口页切片；小说从 30 条接口页切片；
          用户 10 人/页 = 一接口页，页数由 total 推导） -->
     <AppPagination
       v-if="pageCount !== null && pageCount > 1"
@@ -1214,8 +1276,7 @@ onActivated(() => {
   min-width: 0;
 }
 
-/* 分页网格的查询容器：WorkGrid.paginated 按内容宽度切换列数档位（每页条数的因数：
-   插画/漫画 20 条 → 2/4/5/10 列，小说 30 条 → 2/3/5/6/10 列） */
+/* 作品网格容器上下文（供窄容器 <384px 2 列兜底查询）。 */
 .grid-host {
   container-type: inline-size;
 }

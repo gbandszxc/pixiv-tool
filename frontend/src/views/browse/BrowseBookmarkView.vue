@@ -256,6 +256,7 @@ function goWork(item: BrowseWorkItem): void {
           :error="error"
           :loading-more="loadingMore"
           :has-more="hasMore"
+          :skeleton-portrait="kind === 'novel'"
           removable
           @load-more="loadMore"
           @retry="retry"

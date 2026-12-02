@@ -690,6 +690,7 @@ function openInPixiv(): void {
               :loading="relatedLoading"
               :error="relatedError"
               :has-more="false"
+              skeleton-portrait
               @retry="loadRelated"
               @select="goRelated"
             />

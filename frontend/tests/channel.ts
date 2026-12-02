@@ -31,10 +31,19 @@ document.body.append(host);
 const app = createApp({ render: () => h(Channel, props) }).use(pinia).use(router).use(i18n);
 const tick = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); await nextTick(); };
 
-function snapshot(label: string, restrict: number): BrowseChannel {
+function snapshot(label: string, restrict: number, opts?: { emptyNewPost?: boolean }): BrowseChannel {
   const item: BrowseWorkItem = { id: restrict + 1, kind: "illust", title: label, author_id: 9, author_name: "测试作者", page_count: 1, x_restrict: restrict };
   const list = { items: [item, { ...item, id: 9, title: "混入普通作品", x_restrict: 0 }, { ...item, id: 10, title: "未知限制作品", x_restrict: undefined }], next_page: null, total: null };
-  return { follow: list, recommend: list, ranking: list, new_post: list, ranking_date: "20261001", trending_tags: [], tag_sections: [{ tag: "BanG Dream!", items: [item] }] };
+  const emptyList = { items: [], next_page: null, total: null };
+  return {
+    follow: list,
+    recommend: list,
+    ranking: list,
+    new_post: opts?.emptyNewPost ? emptyList : list,
+    ranking_date: "20261001",
+    trending_tags: [],
+    tag_sections: [{ tag: "BanG Dream!", items: [item] }],
+  };
 }
 
 function select(label: string): void {
@@ -90,9 +99,23 @@ async function run() {
   props.kind = "manga";
   await tick();
   assert(requests[5]?.args.kind === "manga" && requests[5]?.args.mode === "all", "其他频道保持独立筛选");
-  requests[5].resolve(snapshot("漫画普通作品", 0));
+  requests[5].resolve(snapshot("漫画普通作品", 0, { emptyNewPost: true }));
   await tick();
   assert(host.textContent?.includes("漫画普通作品"), "频道切换成功加载");
+  assert(!host.textContent?.includes("最新投稿") && !host.textContent?.includes("空空如也"), "无最新投稿的漫画频道整体隐藏该板块，不显示空态");
+  props.kind = "novel";
+  await tick();
+  assert(requests[6]?.args.kind === "novel", "切到小说频道发起请求");
+  requests[6].resolve(snapshot("小说普通作品", 0, { emptyNewPost: true }));
+  await tick();
+  assert(host.textContent?.includes("小说普通作品"), "小说频道成功加载");
+  assert(!host.textContent?.includes("最新投稿") && !host.textContent?.includes("空空如也"), "无最新投稿的小说频道整体隐藏该板块，不显示空态");
+  props.kind = "illustration";
+  await tick();
+  // 前文已将插画频道手动切到 R-18 档（分频道独立记忆），故此处返回带 x_restrict=1 的新作
+  requests[7].resolve(snapshot("插画新作", 1));
+  await tick();
+  assert(host.textContent?.includes("最新投稿"), "非空 new_post 时正常显示最新投稿板块");
   // 共用网格仍默认遵守全局设置，频道手动档位不能外溢。
   const gridHost = document.createElement("div");
   document.body.append(gridHost);

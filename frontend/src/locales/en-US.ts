@@ -965,6 +965,8 @@ export default {
       newPost: "Latest Posts",
       trendingTags: "Trending Tags",
       viewFullRanking: "View full ranking",
+      expandAll: "Show all ({count})",
+      collapse: "Show less",
       r18FilterLabel: "Content filter",
       r18All: "All",
       r18Safe: "General",

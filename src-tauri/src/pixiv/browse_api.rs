@@ -955,7 +955,15 @@ fn parse_channel(body: &Value, kind: &str) -> BrowseChannel {
     let follow = items_from_ids(ids_at("/page/follow"), &index, &users, index_key);
     let recommend = items_from_ids(ids_at("/page/recommend/ids"), &index, &users, index_key);
     let ranking = items_from_ids(ids_at("/page/ranking/items"), &index, &users, index_key);
-    let new_post = items_from_ids(ids_at("/page/newPost"), &index, &users, index_key);
+    let new_post_ids = {
+        let primary = ids_at("/page/newPost");
+        if primary.is_empty() {
+            ids_at("/page/newNovels")
+        } else {
+            primary
+        }
+    };
+    let new_post = items_from_ids(new_post_ids, &index, &users, index_key);
     // #标签推荐板块（实测仅 illust 频道有 recommendByTag）：tag 缺失或映射不到任何作品的板块跳过
     let tag_sections = body
         .pointer("/page/recommendByTag")
@@ -3552,6 +3560,53 @@ mod tests {
         );
         assert!(ch.trending_tags.is_empty());
         assert!(ch.ranking_date.is_none());
+    }
+
+    #[test]
+    fn parse_channel_reads_novel_new_novels_fallback() {
+        let novel_only = json!({
+            "page": {
+                "newNovels": ["101", "102"]
+            },
+            "thumbnails": {
+                "novel": [
+                    {"id": "101", "title": "新小说甲", "userId": "9"},
+                    {"id": "102", "title": "新小说乙", "userId": "9"}
+                ]
+            },
+            "users": {"9": {"userId": "9", "name": "小说作者"}}
+        });
+        let ch = parse_channel(&novel_only, "novel");
+        assert_eq!(
+            ch.new_post.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            vec![101, 102]
+        );
+        assert!(ch.new_post.items.iter().all(|i| i.kind == "novel"));
+
+        // 两者同在且 newPost 非空时优先 newPost
+        let both = json!({
+            "page": {
+                "newPost": ["102"],
+                "newNovels": ["101"]
+            },
+            "thumbnails": {
+                "novel": [
+                    {"id": "101", "title": "旧回退", "userId": "9"},
+                    {"id": "102", "title": "主字段", "userId": "9"}
+                ]
+            },
+            "users": {"9": {"userId": "9", "name": "小说作者"}}
+        });
+        let ch_both = parse_channel(&both, "novel");
+        assert_eq!(
+            ch_both
+                .new_post
+                .items
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            vec![102]
+        );
     }
 
     #[test]

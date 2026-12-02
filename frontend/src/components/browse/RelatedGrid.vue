@@ -39,7 +39,7 @@ const visibleItems = computed(() => filterByR18(props.items, r18Filter.value));
     <!-- 加载骨架：纯色块（与 WorkGrid 同风格，无动画） -->
     <div v-if="loading && !visibleItems.length" class="related-grid" aria-hidden="true">
       <div v-for="n in 6" :key="n" class="skeleton-card">
-        <div class="skeleton-cover" :class="{ portrait: n % 5 === 0 }"></div>
+        <div class="skeleton-cover"></div>
         <div class="skeleton-line"></div>
       </div>
     </div>
@@ -86,10 +86,6 @@ const visibleItems = computed(() => filterByR18(props.items, r18Filter.value));
   aspect-ratio: 1 / 1;
   border-radius: var(--radius-control);
   background: var(--md-sys-color-surface-container);
-}
-
-.skeleton-cover.portrait {
-  aspect-ratio: 1 / 1.4;
 }
 
 .skeleton-line {

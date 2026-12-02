@@ -242,6 +242,8 @@ onMounted(() => {
       :error="items.length ? '' : error"
       :loading-more="loadingMore"
       :has-more="hasMore"
+      :uniform-cover="filter === 'all'"
+      :skeleton-portrait="filter === 'novel'"
       @load-more="fetchMore"
       @retry="retry"
       @select="openWork"

@@ -1,0 +1,35 @@
+/* ── 统一作品缩略图网格基线（work-grid）─────────────────────────────────
+ * 全站所有作品缩略图网格共用同一套卡片最小宽度与行列间距基线：
+ *   - 卡片最小宽 184px + 列间距 16px → 单列步进 200px（居中/16:9 封顶下 1920px 稳落 8 列）
+ *   - 无论推荐、频道、排行、搜索、收藏、作者还是历史，同一窗口下卡片尺寸一致，
+ *     不再按每页条数反向扭曲列数或出现跨越断点 5→10 列的剧烈跳变。
+ *
+ * 窄容器兜底（需外层宿主或网格包装设 container-type: inline-size）：
+ *   - 容器 < 384px 时强制 2 列（避免 184px*2+16px=384px 阈值以下直接掉成单列过大卡）
+ *   - 容器 < 240px 时降为 1 列
+ *   - 选择器双写 .unified-work-grid 保持 (0,2,0) 特异性。
+ */
+:root {
+  --work-grid-card-min: 184px;
+  --work-grid-gap-x: var(--space-lg);
+  --work-grid-gap-y: var(--space-md);
+}
+
+.unified-work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--work-grid-card-min), 1fr));
+  gap: var(--work-grid-gap-y) var(--work-grid-gap-x);
+  align-items: start;
+}
+
+@container (max-width: 383px) {
+  .unified-work-grid.unified-work-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 239px) {
+  .unified-work-grid.unified-work-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

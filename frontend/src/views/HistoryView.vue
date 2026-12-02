@@ -1,5 +1,5 @@
 <template>
-  <div class="page-view history-view">
+  <div ref="pageEl" class="page-view history-view">
     <div class="app-page-head is-sub">
       <div class="history-toolbar">
         <div class="history-filters">
@@ -78,9 +78,7 @@
 
       <!-- 宫格模式 -->
       <div v-else class="history-grid-wrap">
-        <!-- 宫格列数档位（styles/tiered-grid.css）：列数取每页条数的因数
-             （20 → 2/4/5/10；50 → 2/5/10；100 → 2/4/5/10），容量切换随 store.pageSize 联动 -->
-        <div class="history-grid" :class="['tiered-grid', 'cap-' + historyStore.pageSize]">
+        <div class="history-grid unified-work-grid">
           <article v-for="row in rows" :key="rowKey(row)" class="history-card" :class="{ 'is-selected': checkedRowKeys.includes(rowKey(row)) }">
             <!-- 小说书本封面（方形） -->
             <div v-if='row.category === "novel"' class="card-cover-wrap novel-cover-wrap" :style='bookStyle(row.id)' @click='goDetail(row)'>
@@ -172,7 +170,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import AppPagination from "../components/common/AppPagination.vue";
@@ -180,6 +178,7 @@ import { useHistoryStore } from "../stores/history";
 import type { HistoryCategory, HistoryItem } from "../stores/history";
 import { notify } from "../ui/notify";
 import { errorMessage, localDownloadSrc } from "../api/tauri";
+import { gridPageSizeOptions, useGridColumns } from "../composables/useGridColumns";
 
 const BOOK_THEMES = [
   { bg: "#1e3a5f", text: "#f0f4f8", border: "rgba(255,255,255,0.14)" },
@@ -197,24 +196,42 @@ function bookStyle(id: number) {
   };
 }
 
-const viewMode = ref<"list" | "grid">(
-  (localStorage.getItem("pixiv-tool-history-view-mode") as "list" | "grid") || "grid"
-);
-function setViewMode(mode: "list" | "grid") {
-  viewMode.value = mode;
-  localStorage.setItem("pixiv-tool-history-view-mode", mode);
-}
-
+const LIST_PAGE_SIZES = [20, 50, 100];
+const pageEl = ref<HTMLElement | null>(null);
+const { cols, measure } = useGridColumns(pageEl, { debounceMs: 150 });
 const { t } = useI18n();
 const historyStore = useHistoryStore();
 const router = useRouter();
+
+const viewMode = ref<"list" | "grid">(
+  (localStorage.getItem("pixiv-tool-history-view-mode") as "list" | "grid") || "grid"
+);
+const pageSizeTier = ref<0 | 1 | 2>(
+  historyStore.pageSize <= 30 ? 0 : historyStore.pageSize <= 65 ? 1 : 2
+);
+const pageSizes = computed(() =>
+  viewMode.value === "grid" ? gridPageSizeOptions(cols.value) : LIST_PAGE_SIZES
+);
+
+function setViewMode(mode: "list" | "grid") {
+  if (mode === viewMode.value) return;
+  const prevSize = historyStore.pageSize;
+  viewMode.value = mode;
+  localStorage.setItem("pixiv-tool-history-view-mode", mode);
+  const nextSize = pageSizes.value[pageSizeTier.value];
+  if (nextSize !== prevSize) {
+    const startIdx = (historyStore.page - 1) * prevSize;
+    historyStore.page = Math.floor(startIdx / nextSize) + 1;
+    historyStore.pageSize = nextSize;
+    void loadData();
+  }
+}
 const failedImageIds = ref(new Set<number>());
 function handleImgError(id: number) { failedImageIds.value.add(id); }
 function isImageRemoved(row: HistoryItem) { return Boolean(row.file_removed || failedImageIds.value.has(row.id)); }
 const loading = ref(false), keyword = ref(""), checkedRowKeys = ref<string[]>([]), batchDeleting = ref(false), clearing = ref(false), category = ref<HistoryCategory>("all");
 const confirmDialog = ref<HTMLDialogElement>(), pendingAction = ref<"batch" | "all" | HistoryItem | null>(null);
 const rows = computed(() => historyStore.items);
-const pageSizes = [20, 50, 100];
 const categories = computed(() => [
   { value: "all" as const, label: t("history.category.all") },
   { value: "novel" as const, label: t("history.category.novel") },
@@ -292,6 +309,8 @@ function openConfirm(action: "batch" | "all" | HistoryItem) {
 
 function onPagerChange({ pageSize: nextSize }: { page: number; pageSize: number | undefined }) {
   if (nextSize !== undefined && nextSize !== historyStore.pageSize) {
+    const idx = pageSizes.value.indexOf(nextSize);
+    if (idx === 0 || idx === 1 || idx === 2) pageSizeTier.value = idx;
     historyStore.pageSize = nextSize;
     historyStore.page = 1;
   }
@@ -364,7 +383,24 @@ async function runPendingAction() {
   }
 }
 
-onMounted(loadData);
+let mounted = false;
+watch(cols, (nextCols, prevCols) => {
+  if (!mounted || viewMode.value !== "grid" || nextCols === prevCols) return;
+  const prevSize = historyStore.pageSize;
+  const nextSize = gridPageSizeOptions(nextCols)[pageSizeTier.value];
+  if (nextSize === prevSize) return;
+  const startIdx = (historyStore.page - 1) * prevSize;
+  historyStore.page = Math.floor(startIdx / nextSize) + 1;
+  historyStore.pageSize = nextSize;
+  void loadData();
+});
+
+onMounted(() => {
+  measure();
+  historyStore.pageSize = pageSizes.value[pageSizeTier.value];
+  mounted = true;
+  void loadData();
+});
 onUnmounted(() => {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
 });
@@ -393,10 +429,8 @@ onUnmounted(() => {
 .row-actions svg, .card-hover-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
 .btn-delete { --md-icon-button-icon-color: var(--md-sys-color-error); color: var(--md-sys-color-error); }
 .history-grid-wrap { width: 100%; }
-/* 页面宿主即宫格的档位查询容器：.history-grid（tiered-grid）列数按本元素实际宽度
- * 取每页条数的因数档（styles/tiered-grid.css），本条 auto-fill 仅作无容器兜底 */
+/* 页面宿主容器上下文（供窄容器 <384px 2 列兜底查询）；网格轨道由全局 .unified-work-grid 接管 */
 .history-view { container-type: inline-size; }
-.history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--space-md); }
 .history-card { position: relative; display: flex; flex-direction: column; border-radius: 16px; background: var(--md-sys-color-surface-container); border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 18%, transparent); overflow: hidden; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .history-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); border-color: color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent); }
 .history-card.is-selected { border-color: var(--md-sys-color-primary); background: color-mix(in srgb, var(--md-sys-color-primary-container) 15%, var(--md-sys-color-surface-container)); }

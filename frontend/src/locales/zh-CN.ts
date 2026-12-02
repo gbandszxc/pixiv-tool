@@ -965,6 +965,8 @@ export default {
       newPost: "最新投稿",
       trendingTags: "热门标签",
       viewFullRanking: "查看完整榜单",
+      expandAll: "展开全部 ({count})",
+      collapse: "收起",
       r18FilterLabel: "内容筛选",
       r18All: "全部",
       r18Safe: "一般向",

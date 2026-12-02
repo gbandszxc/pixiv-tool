@@ -922,6 +922,8 @@ export default {
       newPost: "新着投稿",
       trendingTags: "注目のタグ",
       viewFullRanking: "ランキングをすべて見る",
+      expandAll: "すべて表示 ({count})",
+      collapse: "折りたたむ",
       r18FilterLabel: "対象年齢",
       r18All: "すべて",
       r18Safe: "全年齢",
