@@ -233,7 +233,8 @@ watch(
 );
 
 watch(displayPageSize, (next, prev) => {
-  if (!initialized || next === prev || loading.value) return;
+  // Resize must supersede in-flight loads; the request sequence rejects stale responses.
+  if (!initialized || next === prev) return;
   const startIdx = (page.value - 1) * prev;
   page.value = Math.floor(startIdx / next) + 1;
   void load();
