@@ -526,7 +526,8 @@ function applyQuery(): void {
 watch(() => route.query, applyQuery);
 
 watch(cols, (nextCols, prevCols) => {
-  if (kind.value === "user" || !word.value.trim() || !lastFetchedSig || loading.value) return;
+  // Resize must supersede in-flight loads; the request sequence rejects stale responses.
+  if (kind.value === "user" || !word.value.trim() || !lastFetchedSig) return;
   const prevSize = searchPageSizeForCols(prevCols, kind.value);
   const nextSize = searchPageSizeForCols(nextCols, kind.value);
   if (prevSize === nextSize) return;
