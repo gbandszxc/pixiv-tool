@@ -6,7 +6,7 @@ import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
  * 吸顶资料条 + 简介 + 三类作品 tab + 收藏 tab。
  *
  * - 吸顶资料条：头像（pxSrc 代理，失败回退占位）、昵称、@pixiv_id、统计行与资料操作。
- * - Dock 提供简介预览，展开的正文随内容滚动，收起操作位于正文右下角。
+ * - Dock 提供简介预览，展开的正文随内容滚动，收起操作位于正文右上角。
  * - 作品区：插画 / 漫画 / 小说 / 收藏四个 tab 各自持有独立的 useInfiniteList
  *   （切 tab 不丢已加载内容，回到该 tab 经 IntersectionObserver 续传），
  *   空态按类型给文案；追加页失败在网格下方就地重试。
@@ -592,7 +592,6 @@ defineExpose({
 
 .bio-block {
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: var(--space-sm);
   margin-inline-start: var(--space-sm);
@@ -639,8 +638,8 @@ defineExpose({
 }
 
 .bio-collapse {
-  align-self: flex-end;
-  margin-block: 0;
+  margin-inline-start: auto;
+  margin-block-end: 0;
 }
 
 /* ===== 头部骨架 / 错误态 ===== */
