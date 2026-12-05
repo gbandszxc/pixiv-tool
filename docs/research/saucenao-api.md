@@ -225,7 +225,7 @@ member.php?id=(\d+)                              // 作者 uid 兜底（对应 /
 
 1. 后端命令（示意）：`saucenao_search(url|file_path) -> { results: [{ similarity, index_id, pixiv_id, member_id, member_name, title, hidden }], short_remaining, long_remaining }`。
 2. 前端：相似度 ≥ 阈值（建议默认 60，可配置）且 `hidden==0` 的 pixiv 条目展示「跳转作品详情」（`browse_work_detail(pixiv_id)`）；非 pixiv 条目仅展示外链。
-3. 多结果按 similarity 降序展示，pixiv 命中置顶标记。
+3. 多结果按 similarity 降序展示，pixiv 命中保留来源标记。
 
 ---
 

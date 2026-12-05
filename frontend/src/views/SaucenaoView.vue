@@ -22,7 +22,7 @@ import PageBackButton from "../components/navigation/PageBackButton.vue";
  *   区标题在限高容器外，列表本体 max-height min(60vh, 320px) 内部滚动。
  *   点击整行 = 采纳该源并立即搜索；hover 单条删除；file 条目缩略图走
  *   pixiv-download 协议、url 条目直连（no-referrer + 失败占位块，同结果缩略图）。
- * - 结果排序：pixiv（index 5/6）恒最前（组内 similarity 降序），其余 similarity 降序
+ * - 结果统一按相似度降序排列
  *   （后端按 SauceNAO 原序返回，排序在本页做）。
  * - 缩略图为 saucenao 签名临时 URL，原样直连（不走 pixiv-img），no-referrer +
  *   加载失败占位块；相似度 = 13px 数值为准 + primary 进度条作补充（aria-hidden）；
@@ -203,13 +203,6 @@ function resetResult(): void {
   brokenThumbs.value = new Set();
 }
 
-/** pixiv 恒最前（组内 similarity 降序），其余 similarity 降序。 */
-function sortResults(items: SaucenaoResult[]): SaucenaoResult[] {
-  return [...items].sort((a, b) =>
-    a.is_pixiv === b.is_pixiv ? b.similarity - a.similarity : a.is_pixiv ? -1 : 1
-  );
-}
-
 async function doSearch(): Promise<void> {
   if (!canSearch.value) return;
   // key 为空不发生（按钮已禁用）；此处仅作防御，后端也有同款防御
@@ -234,7 +227,7 @@ async function doSearch(): Promise<void> {
   errorText.value = "";
   try {
     const data = await searchSaucenao(sourceType, source);
-    results.value = sortResults(data.results);
+    results.value = [...data.results].sort((a, b) => b.similarity - a.similarity);
     quota.value = data.quota;
     brokenThumbs.value = new Set();
     phase.value = results.value.length ? "done" : "empty";

@@ -6,7 +6,7 @@ import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
  * 吸顶资料条 + 简介 + 三类作品 tab + 收藏 tab。
  *
  * - 吸顶资料条：头像（pxSrc 代理，失败回退占位）、昵称、@pixiv_id、统计行与资料操作。
- * - 简介随内容滚动（剥 HTML 标签为文本与可点链接，3 行截断 + 展开/收起）。
+ * - Dock 提供简介预览，展开的正文随内容滚动，收起操作位于正文右下角。
  * - 作品区：插画 / 漫画 / 小说 / 收藏四个 tab 各自持有独立的 useInfiniteList
  *   （切 tab 不丢已加载内容，回到该 tab 经 IntersectionObserver 续传），
  *   空态按类型给文案；追加页失败在网格下方就地重试。
@@ -120,6 +120,8 @@ const bioHasDetails = computed(() => bioText.value.includes("\n") || bioSegs.val
 const bioExpanded = ref(false);
 const bioOverflow = ref(false);
 const bioEl = ref<HTMLSpanElement | null>(null);
+const bioBody = ref<HTMLParagraphElement | null>(null);
+const bioExpandButton = ref<HTMLElement | null>(null);
 
 function measureBio(): void {
   const el = bioEl.value;
@@ -127,10 +129,16 @@ function measureBio(): void {
   bioOverflow.value = el.scrollWidth > el.clientWidth + 1;
 }
 
-function toggleBio(): void {
+async function toggleBio(): Promise<void> {
   bioExpanded.value = !bioExpanded.value;
   if (bioExpanded.value) scrollContentToTop();
-  else void nextTick(measureBio);
+  await nextTick();
+  if (bioExpanded.value) {
+    bioBody.value?.focus({ preventScroll: true });
+  } else {
+    measureBio();
+    bioExpandButton.value?.focus({ preventScroll: true });
+  }
 }
 
 watch(bioEl, (el, _, onCleanup) => {
@@ -378,10 +386,10 @@ defineExpose({
         </div>
         <ListRefreshButton v-if="!isMe" :busy="followBusy || profileLoading || lists[activeTab].loading.value || lists[activeTab].loadingMore.value" @refresh="refresh" />
       </div>
-      <div v-if="bioSummary" class="bio-summary" :class="{ 'has-back': !isMe }">
-        <span ref="bioEl" class="bio-preview">{{ bioExpanded ? t("browse.author.bio") : bioSummary }}</span>
-        <md-text-button v-if="bioHasDetails || bioOverflow || bioExpanded" class="bio-toggle" :aria-expanded="bioExpanded" @click="toggleBio">
-          {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
+      <div v-if="bioSummary && !bioExpanded" class="bio-summary" :class="{ 'has-back': !isMe }">
+        <span ref="bioEl" class="bio-preview">{{ bioSummary }}</span>
+        <md-text-button v-if="bioHasDetails || bioOverflow" ref="bioExpandButton" class="bio-toggle" aria-expanded="false" @click="toggleBio">
+          {{ t("browse.author.expandBio") }}
         </md-text-button>
       </div>
     </div>
@@ -392,12 +400,15 @@ defineExpose({
     </div>
 
     <div v-if="bioExpanded" class="bio-block">
-      <p class="bio-text">
+      <p ref="bioBody" class="bio-text" tabindex="-1">
         <template v-for="(seg, i) in bioSegs" :key="i">
           <button v-if="seg.kind === 'link'" type="button" class="text-link" @click="openTextLink(router, seg.url, seg.target)">{{ seg.text }}</button>
           <template v-else>{{ seg.text }}</template>
         </template>
       </p>
+      <md-text-button class="bio-toggle bio-collapse" aria-expanded="true" @click="toggleBio">
+        {{ t("browse.author.collapseBio") }}
+      </md-text-button>
     </div>
 
     <!-- ===== 作品区：四类 tab + 排序 + 返填（目标随当前 tab）===== -->
@@ -580,7 +591,10 @@ defineExpose({
 }
 
 .bio-block {
-  max-width: 68ch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
   margin-inline-start: var(--space-sm);
   font-size: 14px;
 }
@@ -588,6 +602,7 @@ defineExpose({
 .is-sub + .bio-block { margin-top: var(--space-sm); }
 
 .bio-text {
+  max-width: 68ch;
   margin: 0;
   color: var(--ink-muted);
   line-height: 1.55;
@@ -621,6 +636,11 @@ defineExpose({
   --md-text-button-container-height: 32px;
   flex: none;
   margin-block: calc(-1 * var(--space-xs));
+}
+
+.bio-collapse {
+  align-self: flex-end;
+  margin-block: 0;
 }
 
 /* ===== 头部骨架 / 错误态 ===== */

@@ -1070,7 +1070,6 @@ export default {
       followingCount: "关注 {n}",
       myPixivCount: "好P友 {n}",
       expandBio: "展开",
-      bio: "简介",
       collapseBio: "收起",
       emptyIllust: "该作者还没有插画作品",
       emptyManga: "该作者还没有漫画作品",

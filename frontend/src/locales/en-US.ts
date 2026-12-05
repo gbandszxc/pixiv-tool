@@ -1070,7 +1070,6 @@ export default {
       followingCount: "Following {n}",
       myPixivCount: "My pixiv {n}",
       expandBio: "Show more",
-      bio: "About",
       collapseBio: "Show less",
       emptyIllust: "This artist has no illustrations yet",
       emptyManga: "This artist has no manga yet",

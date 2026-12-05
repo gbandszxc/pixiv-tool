@@ -198,6 +198,8 @@ async function run(): Promise<void> {
     await nextTick();
     doc.querySelector<HTMLElement>(".search-btn")!.click();
     await waitFor(() => doc.querySelectorAll(".result-item").length > 1);
+    const scores = [...doc.querySelectorAll(".result-item .sim-value")].map((el) => el.textContent?.trim());
+    assert(scores.join(",") === "94.3%,90.5%,87.1%,61.0%", "跨来源的结果统一按相似度降序排列");
     const [first, second] = doc.querySelectorAll(".result-item");
     const cover = first.querySelector(".thumb")!.getBoundingClientRect();
     assert(first.getBoundingClientRect().top === second.getBoundingClientRect().top, "以图识图结果同排展示多张图片");

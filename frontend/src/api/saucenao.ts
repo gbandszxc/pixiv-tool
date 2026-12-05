@@ -8,8 +8,8 @@
  *
  * mock 层：`!isTauri()`（普通浏览器直接打开 dev 页）时返回确定性样例数据，
  * 仅供浏览器内视觉验收；Tauri 生产环境完全不走 mock。样例刻意按乱序排列，
- * 用于验收视图层的「pixiv 恒最前 + similarity 降序」排序；第 4 条缩略图用失效
- * URL，用于验收加载失败占位块。搜索历史不造 mock 数据：`!isTauri()` 时
+ * 用于验收视图层跨来源按相似度降序排列；其中一条缩略图使用失效 URL，验收加载
+ * 失败占位块。搜索历史不造 mock 数据：`!isTauri()` 时
  * list 返回空数组、delete/clear 返回 0（历史走真实 IPC）。
  */
 import { errorMessage, invoke, isTauri } from "./tauri";
@@ -159,7 +159,7 @@ function mockThumb(hue: number): string {
 
 /**
  * 确定性样例（4 条）：乱序排列供排序验收——
- * 1) index 21 anime（72.5）；2) index 5 pixiv（94.32，data 字段全命中）；
+ * 1) index 21 anime（90.5，高于部分 pixiv 结果）；2) index 5 pixiv（94.32，data 字段全命中）；
  * 3) index 34 deviantArt（61.03，缩略图用失效 URL 验收占位块）；
  * 4) index 6 pixiv 历史库（87.1，仅 ext_urls 回退 → pixiv_id 仍可提取、无 member/title）。
  */
@@ -169,7 +169,7 @@ async function mockSearch(): Promise<SaucenaoSearchResponse> {
     {
       index_id: 21,
       index_name: "Index #21: Anime - ep12_1043.jpg",
-      similarity: 72.5,
+      similarity: 90.5,
       thumbnail: mockThumb(210),
       is_pixiv: false,
       pixiv_id: null,
