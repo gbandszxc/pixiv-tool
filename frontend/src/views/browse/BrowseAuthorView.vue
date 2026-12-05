@@ -108,27 +108,29 @@ async function loadProfile(): Promise<void> {
 /** 头像加载失败 → 占位图（圆形 primary 弱色底 + 人形 icon）。 */
 const avatarBroken = ref(false);
 
-// ===== 简介：剥 HTML 为纯文本段（链接段站内跳转/外开）+ 3 行截断 =====
+// ===== 简介：Dock 单行预览，按需展开含可点击链接的正文 =====
 
 const bioSegs = computed(() => descriptionSegments(profile.value?.comment_html).map((segment) =>
   segment.kind === "text" ? { ...segment, text: segment.text.replace(/\n(?:[^\S\n]*\n)+/g, "\n") } : segment
 ));
 
+const bioText = computed(() => bioSegs.value.map((segment) => segment.text).join(""));
+const bioSummary = computed(() => bioText.value.split("\n", 1)[0]);
+const bioHasDetails = computed(() => bioText.value.includes("\n") || bioSegs.value.some((segment) => segment.kind === "link"));
 const bioExpanded = ref(false);
 const bioOverflow = ref(false);
-const bioEl = ref<HTMLParagraphElement | null>(null);
+const bioEl = ref<HTMLSpanElement | null>(null);
 
-/** 收起态下测量是否溢出（scrollHeight > clientHeight 即超 3 行）；
- * 展开态保留上次测量值，保证「收起」按钮不消失。 */
 function measureBio(): void {
   const el = bioEl.value;
   if (!el || bioExpanded.value) return;
-  bioOverflow.value = el.scrollHeight > el.clientHeight + 1;
+  bioOverflow.value = el.scrollWidth > el.clientWidth + 1;
 }
 
 function toggleBio(): void {
   bioExpanded.value = !bioExpanded.value;
-  if (!bioExpanded.value) void nextTick(measureBio);
+  if (bioExpanded.value) scrollContentToTop();
+  else void nextTick(measureBio);
 }
 
 watch(bioEl, (el, _, onCleanup) => {
@@ -376,6 +378,12 @@ defineExpose({
         </div>
         <ListRefreshButton v-if="!isMe" :busy="followBusy || profileLoading || lists[activeTab].loading.value || lists[activeTab].loadingMore.value" @refresh="refresh" />
       </div>
+      <div v-if="bioSummary" class="bio-summary" :class="{ 'has-back': !isMe }">
+        <span ref="bioEl" class="bio-preview">{{ bioExpanded ? t("browse.author.bio") : bioSummary }}</span>
+        <md-text-button v-if="bioHasDetails || bioOverflow || bioExpanded" class="bio-toggle" :aria-expanded="bioExpanded" @click="toggleBio">
+          {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
+        </md-text-button>
+      </div>
     </div>
 
     <div v-if="profileError && !profile" class="card-state" role="alert">
@@ -383,12 +391,8 @@ defineExpose({
       <md-outlined-button @click="loadProfile">{{ t("common.retry") }}</md-outlined-button>
     </div>
 
-    <!-- 简介随作品滚动，展开时保持顶栏高度。 -->
-    <div v-if="bioSegs.length" class="bio-block">
-      <md-text-button v-if="bioOverflow || bioExpanded" class="bio-toggle" :aria-expanded="bioExpanded" @click="toggleBio">
-        {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
-      </md-text-button>
-      <p ref="bioEl" class="bio-text" :class="{ clamped: !bioExpanded }">
+    <div v-if="bioExpanded" class="bio-block">
+      <p class="bio-text">
         <template v-for="(seg, i) in bioSegs" :key="i">
           <button v-if="seg.kind === 'link'" type="button" class="text-link" @click="openTextLink(router, seg.url, seg.target)">{{ seg.text }}</button>
           <template v-else>{{ seg.text }}</template>
@@ -556,13 +560,28 @@ defineExpose({
 }
 
 /* ===== 简介块 ===== */
+.bio-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-inline-start: calc(40px + var(--space-sm));
+  padding-bottom: var(--space-sm);
+}
+
+.bio-summary.has-back { padding-inline-start: calc(2 * (40px + var(--space-sm))); }
+
+.bio-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
 .bio-block {
-  display: flow-root;
-  width: fit-content;
-  max-width: min(100%, 68ch);
-  padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-control);
-  background: var(--md-sys-color-surface-container);
+  max-width: 68ch;
+  margin-inline-start: var(--space-sm);
   font-size: 14px;
 }
 
@@ -574,14 +593,6 @@ defineExpose({
   line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
-}
-
-/* 3 行截断 */
-.bio-text.clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
 }
 
 /* 简介内联链接（DESIGN.md「正文内联链接」配方） */
@@ -607,10 +618,9 @@ defineExpose({
 }
 
 .bio-toggle {
-  float: inline-end;
-  margin-block: calc(-1 * var(--space-sm));
-  margin-inline-start: var(--space-sm);
-  margin-inline-end: calc(-1 * var(--space-sm));
+  --md-text-button-container-height: 32px;
+  flex: none;
+  margin-block: calc(-1 * var(--space-xs));
 }
 
 /* ===== 头部骨架 / 错误态 ===== */

@@ -179,7 +179,7 @@ async function run(): Promise<void> {
         name.textContent = "用于验证窄窗口省略的长昵称".repeat(10);
         const heading = name.closest(".author-heading")!;
         assert(heading.scrollWidth <= heading.clientWidth, "长昵称与资料操作不能撑出资料条");
-        await checkDock(doc, [".page-back", ".author-name", ".open-browse"], ".bio-block");
+        await checkDock(doc, [".page-back", ".author-name", ".open-browse", ".bio-preview"], ".works-pane .work-card");
       }
     }
 
@@ -201,9 +201,14 @@ async function run(): Promise<void> {
     const [first, second] = doc.querySelectorAll(".result-item");
     const cover = first.querySelector(".thumb")!.getBoundingClientRect();
     assert(first.getBoundingClientRect().top === second.getBoundingClientRect().top, "以图识图结果同排展示多张图片");
-    assert(cover.width > 96 && Math.abs(cover.width - cover.height) <= 1, "结果图片占据整张卡片的方形展示区");
+    assert(cover.width > 96 && cover.height <= 144, "搜图缩略图区保持紧凑");
+    const thumbnail = first.querySelector("img")!;
+    assert(doc.defaultView?.getComputedStyle(thumbnail).objectFit === "scale-down", "低分辨率搜图结果不可放大");
     await checkDock(doc, [".page-back", ".saucenao-heading h1"], ".result-section");
-    first.querySelector<HTMLElement>("md-filled-tonal-button")!.click();
+    const openMatch = first.querySelector<HTMLButtonElement>(".result-open")!;
+    openMatch.focus({ preventScroll: true });
+    assert(doc.defaultView?.getComputedStyle(first.querySelector(".result-external")!).opacity === "1", "键盘聚焦时可见原网页入口");
+    openMatch.click();
     await waitFor(() => frame.contentWindow?.location.hash.startsWith("#/browse/work/illust/") === true);
   } finally {
     frame.remove();

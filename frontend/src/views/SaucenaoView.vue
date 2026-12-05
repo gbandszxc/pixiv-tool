@@ -346,9 +346,12 @@ function openResult(item: SaucenaoResult): void {
   void openInBrowser(item.ext_url).catch(() => notify(t("saucenao.openFailed")));
 }
 
-function openWork(item: SaucenaoResult): void {
-  if (item.pixiv_id == null) return;
-  void router.push(`/browse/work/illust/${item.pixiv_id}`);
+function openMatch(item: SaucenaoResult): void {
+  if (item.is_pixiv && item.pixiv_id != null) {
+    void router.push(`/browse/work/illust/${item.pixiv_id}`);
+  } else {
+    openResult(item);
+  }
 }
 
 /** 打开设置并直达「浏览与图片」分区、聚焦高亮 SauceNAO Key 字段。 */
@@ -531,44 +534,39 @@ function onThumbError(index: number): void {
         <span v-if="quota" class="quota-line">{{ quotaLine(quota) }}</span>
       </div>
 
-      <ul class="result-grid unified-work-grid">
+      <ul class="result-grid" role="list">
         <li v-for="(item, i) in results" :key="`${i}-${item.index_id}`" class="result-item">
           <div class="thumb">
-            <img
-              v-if="!brokenThumbs.has(i) && item.thumbnail"
-              class="thumb-img"
-              :src="item.thumbnail"
-              loading="lazy"
-              referrerpolicy="no-referrer"
-              :alt="displayTitle(item)"
-              @error="onThumbError(i)"
-            />
-            <div v-else class="thumb-placeholder" :title="t('saucenao.thumbUnavailable')">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <!-- lucide image -->
-                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                <circle cx="9" cy="9" r="2" />
-                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-              </svg>
-            </div>
-          </div>
-
-          <div class="item-main">
-            <div class="item-top">
-              <span class="sim-value">{{ item.similarity.toFixed(1) }}%</span>
-              <span v-if="item.is_pixiv" class="source-chip">{{ sourceName(item) }}</span>
-              <span v-else class="source-name" :title="item.index_name">{{ sourceName(item) }}</span>
-            </div>
-            <p class="item-title" :title="displayTitle(item)">{{ displayTitle(item) }}</p>
-            <p v-if="authorLine(item)" class="item-author" :title="authorLine(item)">{{ authorLine(item) }}</p>
-          </div>
-
-          <div class="item-actions">
-            <md-filled-tonal-button v-if="item.is_pixiv && item.pixiv_id != null" @click="openWork(item)">
-              {{ t("saucenao.inApp") }}
-            </md-filled-tonal-button>
+            <button
+              type="button"
+              class="result-open"
+              :disabled="!(item.is_pixiv && item.pixiv_id != null) && !item.ext_url"
+              :aria-label="`${item.is_pixiv && item.pixiv_id != null ? t('saucenao.inApp') : t('saucenao.openOriginal')}: ${displayTitle(item)}`"
+              :title="displayTitle(item)"
+              @click="openMatch(item)"
+            >
+              <img
+                v-if="!brokenThumbs.has(i) && item.thumbnail"
+                class="thumb-img"
+                :src="item.thumbnail"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                alt=""
+                @error="onThumbError(i)"
+              />
+              <div v-else class="thumb-placeholder" :title="t('saucenao.thumbUnavailable')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <!-- lucide image -->
+                  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                  <circle cx="9" cy="9" r="2" />
+                  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                </svg>
+              </div>
+            </button>
+            <span class="sim-value">{{ item.similarity.toFixed(1) }}%</span>
             <md-icon-button
-              v-if="item.ext_url"
+              v-if="item.ext_url && item.is_pixiv && item.pixiv_id != null"
+              class="result-external"
               :aria-label="t('saucenao.openOriginal')"
               :title="t('saucenao.openOriginal')"
               @click="openResult(item)"
@@ -580,6 +578,13 @@ function onThumbError(index: number): void {
                 <path d="M15 3h6v6" />
               </svg>
             </md-icon-button>
+          </div>
+          <div class="item-main">
+            <div class="item-top">
+              <span v-if="item.is_pixiv" class="source-chip">{{ sourceName(item) }}</span>
+              <p class="item-title" :title="displayTitle(item)">{{ displayTitle(item) }}</p>
+            </div>
+            <p class="item-author" :title="authorLine(item) || sourceName(item)">{{ authorLine(item) || sourceName(item) }}</p>
           </div>
         </li>
       </ul>
@@ -980,7 +985,6 @@ function onThumbError(index: number): void {
 
 .result-section {
   margin-top: var(--space-lg);
-  container-type: inline-size;
 }
 
 .result-head {
@@ -1004,33 +1008,77 @@ function onThumbError(index: number): void {
 }
 
 .result-grid {
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  gap: var(--space-md) var(--space-lg);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .result-item {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 18%, transparent);
+  border-radius: var(--radius-control);
   background: var(--md-sys-color-surface-container);
 }
 
+.result-item:hover,
+.result-item:focus-within {
+  border-color: var(--md-sys-color-outline);
+}
+
 .thumb {
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-start-start-radius: inherit;
-  border-start-end-radius: inherit;
-  background: color-mix(in srgb, var(--md-sys-color-outline) 12%, var(--md-sys-color-surface-container));
+  position: relative;
+  aspect-ratio: 4 / 3;
+  max-height: calc(6 * var(--space-xl));
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.result-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-xs);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.result-open:disabled { cursor: default; }
+
+.result-open:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+.result-external {
+  position: absolute;
+  inset-block-start: var(--space-xs);
+  inset-inline-end: var(--space-xs);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+@media (hover: hover) {
+  .result-external {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .result-item:hover .result-external,
+  .result-item:focus-within .result-external {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .thumb-img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: scale-down;
 }
 
 .thumb-placeholder {
@@ -1050,7 +1098,7 @@ function onThumbError(index: number): void {
 
 .item-main {
   min-width: 0;
-  padding: var(--space-md) var(--space-md) var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
 }
 
 .item-top {
@@ -1059,62 +1107,47 @@ function onThumbError(index: number): void {
   gap: var(--space-sm);
 }
 
-/* 相似度数值：13px/700 等宽数字（识别 badge 字号），为相似度的权威表达 */
 .sim-value {
-  flex: none;
-  font-size: 13px;
+  position: absolute;
+  inset-block-start: var(--space-sm);
+  inset-inline-start: var(--space-sm);
+  padding: var(--space-xxs) var(--space-sm);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--ink);
+  pointer-events: none;
 }
 
-/* pixiv 来源徽标：primary-container 胶囊（与排行前三徽标同级强调），本行唯一胶囊 */
 .source-chip {
   flex: none;
-  padding: 1px 10px;
+  padding: 1px var(--space-xs);
   border-radius: 999px;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 
-.source-name {
-  min-width: 0;
+.item-title,
+.item-author {
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  color: var(--ink-muted);
 }
 
 .item-title {
-  margin: var(--space-sm) 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .item-author {
-  margin: var(--space-xxs) 0 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
+  margin-top: var(--space-xxs);
+  font-size: 11px;
   color: var(--ink-muted);
-}
-
-.item-actions {
-  --md-filled-tonal-button-leading-space: var(--space-lg);
-  --md-filled-tonal-button-trailing-space: var(--space-lg);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-xxs);
-  margin-top: auto;
-  padding: 0 var(--space-sm) var(--space-sm);
 }
 
 /* 图标动作统一 20px 线性图标（stroke 2，lucide 官方路径），与仓库其他视图一致 */

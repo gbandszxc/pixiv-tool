@@ -1027,6 +1027,7 @@ export default {
       followingCount: "フォロー {n}",
       myPixivCount: "マイピク {n}",
       expandBio: "もっと見る",
+      bio: "プロフィール",
       collapseBio: "閉じる",
       emptyIllust: "このユーザーのイラストはまだありません",
       emptyManga: "このユーザーのマンガはまだありません",
