@@ -25,7 +25,7 @@ import PageBackButton from "../components/navigation/PageBackButton.vue";
  * - 结果统一按相似度降序排列
  *   （后端按 SauceNAO 原序返回，排序在本页做）。
  * - 缩略图为 saucenao 签名临时 URL，原样直连（不走 pixiv-img），no-referrer +
- *   加载失败占位块；相似度 = 13px 数值为准 + primary 进度条作补充（aria-hidden）；
+ *   加载失败占位块；相似度用百分比显示，默认折叠不满一行的尾部结果；
  *   错误条文案 = 后端 Err 原样（errorMessage 归一化）。
  */
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
@@ -48,6 +48,7 @@ import {
   type SaucenaoResult,
 } from "../api/saucenao";
 import { useSettingsStore } from "../stores/settings";
+import { alignPageSizeToColumns, useGridColumns } from "../composables/useGridColumns";
 import { openInBrowser } from "../utils/pixivHooks";
 import { relativeTime as formatRelativeTime } from "../utils/relativeTime";
 import { notify } from "../ui/notify";
@@ -190,6 +191,16 @@ const quota = ref<SaucenaoQuota | null>(null);
 const errorText = ref("");
 /** 缩略图加载失败的条目下标（→ 占位块）。 */
 const brokenThumbs = ref<Set<number>>(new Set());
+const RESULT_CARD_MIN = 160;
+const resultGrid = ref<HTMLUListElement | null>(null);
+const { cols } = useGridColumns(resultGrid, { cardMinWidth: RESULT_CARD_MIN });
+const resultsExpanded = ref(false);
+const foldedResultCount = computed(() =>
+  Math.min(results.value.length, alignPageSizeToColumns(results.value.length, cols.value, { mode: "floor" }))
+);
+const visibleResults = computed(() =>
+  resultsExpanded.value ? results.value : results.value.slice(0, foldedResultCount.value)
+);
 
 const hasKey = computed(() => settingsStore.settings.saucenao_api_key.trim().length > 0);
 // 无 Key 时按钮直接禁用（引导条仍在，信息不丢），不再留一个点了没反应的可点状态。
@@ -228,6 +239,7 @@ async function doSearch(): Promise<void> {
   try {
     const data = await searchSaucenao(sourceType, source);
     results.value = [...data.results].sort((a, b) => b.similarity - a.similarity);
+    resultsExpanded.value = false;
     quota.value = data.quota;
     brokenThumbs.value = new Set();
     phase.value = results.value.length ? "done" : "empty";
@@ -521,14 +533,22 @@ function onThumbError(index: number): void {
     <p v-if="phase === 'empty'" class="empty-state" role="status">{{ t("saucenao.noMatch") }}</p>
 
     <!-- 结果区 -->
-    <section v-if="phase === 'done'" class="result-section">
+    <section v-if="phase === 'done'" class="result-section" :style="{ '--result-card-min': `${RESULT_CARD_MIN}px` }">
       <div class="result-head">
         <span class="result-count" role="status">{{ t("saucenao.resultCount", { count: results.length }) }}</span>
+        <md-text-button
+          v-if="foldedResultCount < results.length"
+          class="result-expand"
+          :aria-expanded="resultsExpanded"
+          @click="resultsExpanded = !resultsExpanded"
+        >
+          {{ resultsExpanded ? t("browse.channel.collapse") : t("browse.channel.expandAll", { count: results.length }) }}
+        </md-text-button>
         <span v-if="quota" class="quota-line">{{ quotaLine(quota) }}</span>
       </div>
 
-      <ul class="result-grid" role="list">
-        <li v-for="(item, i) in results" :key="`${i}-${item.index_id}`" class="result-item">
+      <ul ref="resultGrid" class="result-grid" role="list">
+        <li v-for="(item, i) in visibleResults" :key="`${i}-${item.index_id}`" class="result-item">
           <div class="thumb">
             <button
               type="button"
@@ -983,8 +1003,7 @@ function onThumbError(index: number): void {
 .result-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--space-xs) var(--space-md);
   margin-bottom: var(--space-sm);
 }
@@ -996,13 +1015,14 @@ function onThumbError(index: number): void {
 }
 
 .quota-line {
+  margin-inline-start: auto;
   font-size: 12px;
   color: var(--ink-subtle);
 }
 
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--result-card-min)), 1fr));
   gap: var(--space-md) var(--space-lg);
   margin: 0;
   padding: 0;

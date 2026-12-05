@@ -59,6 +59,8 @@ export function gridPageSizeOptions(cols: number): [number, number, number] {
 export interface UseGridColumnsOptions {
   /** 容器尚未测量时的回落列数（默认 4） */
   defaultCols?: number;
+  /** 紧凑网格的最小卡宽。指定时按 auto-fill 计算，不使用作品网格的窄容器断点。 */
+  cardMinWidth?: number;
   /** ResizeObserver 更新列数时的防抖毫秒数（0 = 立即更新） */
   debounceMs?: number;
 }
@@ -86,7 +88,9 @@ export function useGridColumns(
 
   function applyWidth(width: number): number {
     if (!Number.isFinite(width) || width <= 0) return cols.value;
-    const next = columnsForWidth(width, defaultCols);
+    const next = options?.cardMinWidth === undefined
+      ? columnsForWidth(width, defaultCols)
+      : Math.max(1, Math.floor((width + WORK_GRID_GAP_X) / (options.cardMinWidth + WORK_GRID_GAP_X)));
     if (next !== cols.value) cols.value = next;
     return next;
   }

@@ -197,9 +197,15 @@ async function run(): Promise<void> {
     setField(doc, ".url-field", "https://example.com/image.jpg");
     await nextTick();
     doc.querySelector<HTMLElement>(".search-btn")!.click();
-    await waitFor(() => doc.querySelectorAll(".result-item").length > 1);
+    await waitFor(() => !!doc.querySelector(".result-expand"));
     const scores = [...doc.querySelectorAll(".result-item .sim-value")].map((el) => el.textContent?.trim());
     assert(scores.join(",") === "94.3%,90.5%,87.1%,61.0%", "跨来源的结果统一按相似度降序排列");
+    const expandResults = doc.querySelector<HTMLElement>(".result-expand")!;
+    expandResults.click();
+    await waitFor(() => doc.querySelectorAll(".result-item").length === 5);
+    assert(doc.querySelector(".result-item:last-child .sim-value")?.textContent?.trim() === "56.5%", "展开后保留末行结果");
+    expandResults.click();
+    await waitFor(() => doc.querySelectorAll(".result-item").length === 4);
     const [first, second] = doc.querySelectorAll(".result-item");
     const cover = first.querySelector(".thumb")!.getBoundingClientRect();
     assert(first.getBoundingClientRect().top === second.getBoundingClientRect().top, "以图识图结果同排展示多张图片");

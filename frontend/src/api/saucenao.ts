@@ -158,10 +158,11 @@ function mockThumb(hue: number): string {
 }
 
 /**
- * 确定性样例（4 条）：乱序排列供排序验收——
+ * 确定性样例（5 条）：乱序供排序验收，末条用于验证整行折叠——
  * 1) index 21 anime（90.5，高于部分 pixiv 结果）；2) index 5 pixiv（94.32，data 字段全命中）；
  * 3) index 34 deviantArt（61.03，缩略图用失效 URL 验收占位块）；
- * 4) index 6 pixiv 历史库（87.1，仅 ext_urls 回退 → pixiv_id 仍可提取、无 member/title）。
+ * 4) index 6 pixiv 历史库（87.1，仅 ext_urls 回退 → pixiv_id 仍可提取、无 member/title）；
+ * 5) index 21 anime（56.5，低相似度尾项）。
  */
 async function mockSearch(): Promise<SaucenaoSearchResponse> {
   await mockDelay();
@@ -215,6 +216,18 @@ async function mockSearch(): Promise<SaucenaoSearchResponse> {
       member_name: null,
       title: null,
       ext_url: "https://www.pixiv.net/member_illust.php?mode=medium&illust_id=3836606",
+    },
+    {
+      index_id: 21,
+      index_name: "Index #21: Anime - ep13_1200.jpg",
+      similarity: 56.5,
+      thumbnail: mockThumb(175),
+      is_pixiv: false,
+      pixiv_id: null,
+      member_id: null,
+      member_name: null,
+      title: null,
+      ext_url: "https://anidb.net/anime/12346",
     },
   ];
   return {
