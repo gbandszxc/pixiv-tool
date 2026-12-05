@@ -3,11 +3,10 @@ import PageBackButton from "../../components/navigation/PageBackButton.vue";
 import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
 /**
  * 作者主页（F5，bookmark-ui-v1 追加收藏 tab）：
- * 头部信息卡（无阴影 surface-container 区块）+ 三类作品 tab + 收藏 tab。
+ * 吸顶资料条 + 简介 + 三类作品 tab + 收藏 tab。
  *
- * - 头部：头像（pxSrc 代理，失败回退占位）、昵称、@pixiv_id、统计行、
- *   简介(comment_html 剥 HTML 标签为纯文本，3 行截断 + 展开/收起)、
- *   「在浏览器中打开」→ 系统默认浏览器打开用户主页。
+ * - 吸顶资料条：头像（pxSrc 代理，失败回退占位）、昵称、@pixiv_id、统计行与资料操作。
+ * - 简介随内容滚动（剥 HTML 标签为文本与可点链接，3 行截断 + 展开/收起）。
  * - 作品区：插画 / 漫画 / 小说 / 收藏四个 tab 各自持有独立的 useInfiniteList
  *   （切 tab 不丢已加载内容，回到该 tab 经 IntersectionObserver 续传），
  *   空态按类型给文案；追加页失败在网格下方就地重试。
@@ -42,6 +41,7 @@ import { fillDownloadForm, openInBrowser } from "../../utils/pixivHooks";
 import { descriptionSegments } from "../../utils/descriptionText";
 import { openTextLink } from "../../utils/pixivLinks";
 import { pixivUserUrl } from "../../utils/pixivUrl";
+import { scrollContentToTop } from "../../utils/scroll";
 import { useInfiniteList } from "../../composables/useInfiniteList";
 import { useAuthStore } from "../../stores/auth";
 
@@ -222,13 +222,14 @@ function refresh(): void {
   lists[activeTab.value].reload();
 }
 
-/** 排序切换：只重置三类作品列表（收藏 tab 与排序无关，保持不动），回到第 1 页并滚回作品区顶部。 */
+/** 排序切换：只重置三类作品列表，主页回页首，作者页回作品区顶部。 */
 function applyOrder(next: WorkOrder): void {
   if (next === order.value) return;
   order.value = next;
   saveOrder(next);
   for (const kind of ["illust", "manga", "novel"] as const) lists[kind].reset();
-  worksBar.value?.scrollIntoView({ block: "start" });
+  if (props.isMe) scrollContentToTop();
+  else worksBar.value?.scrollIntoView({ block: "start" });
   ensureStarted(activeTab.value); // 活动 tab 立即重拉第 1 页；其余 tab 由 watch(activeTab, ensureStarted) 在切回时拉起
 }
 
@@ -308,17 +309,9 @@ defineExpose({
 
 <template>
   <div class="page-view author-view">
-    <div v-if="!isMe" class="app-page-head">
-      <div class="browse-list-header">
-        <!-- 主页（/browse/me）经 #lead 把写操作入口并入本行左端；普通作者页无插槽内容，DOM 与布局零变化 -->
-        <slot name="lead" />
-        <ListRefreshButton :busy="followBusy || profileLoading || lists[activeTab].loading.value || lists[activeTab].loadingMore.value" @refresh="refresh" />
-      </div>
-    </div>
-    <!-- ===== 头部信息卡（surface-container 区块，无阴影）===== -->
-    <section class="author-card" :class="{ 'is-me': isMe }">
+    <div class="app-page-head" :class="{ 'is-sub': isMe }">
       <div class="author-heading">
-        <PageBackButton v-if="!isMe" class="author-back" />
+        <PageBackButton v-if="!isMe" />
         <div class="author-profile">
           <!-- 加载骨架：纯色块，无动画 -->
           <div v-if="profileLoading && !profile" class="card-skeleton" aria-hidden="true">
@@ -328,86 +321,84 @@ defineExpose({
               <div class="skeleton-line w30"></div>
             </div>
           </div>
-
-          <!-- 错误态：api 层文案（含未登录/无权限）+ 重试 -->
-          <div v-else-if="profileError && !profile" class="card-state" role="alert">
-            <p class="state-text">{{ profileError }}</p>
-            <md-outlined-button @click="loadProfile">{{ t("common.retry") }}</md-outlined-button>
-          </div>
-
-          <template v-else-if="profile">
-            <div class="card-top">
-              <div class="avatar">
-                <img
-                  v-if="!avatarBroken"
-                  :src="pxSrc(profile.profile_img)"
-                  alt=""
-                  @error="avatarBroken = true"
-                />
-                <div v-else class="avatar-fallback">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <!-- lucide circle-user-round -->
-                    <path d="M17.925 20.056a6 6 0 0 0-11.851.001" />
-                    <circle cx="12" cy="11" r="4" />
-                    <circle cx="12" cy="12" r="10" />
-                  </svg>
-                </div>
-              </div>
-              <div class="card-id">
-                <h1 class="author-name">{{ profile.name }}</h1>
-                <!-- /ajax/user/{id} 实测不返回 account（2026-10-01），pixiv_id 恒为空 → 隐藏整行 -->
-                <p v-if="profile.pixiv_id" class="author-pixiv-id">@{{ profile.pixiv_id }}</p>
-                <p class="author-stats">
-                  {{ t("browse.author.followingCount", { n: profile.following_count ?? 0 }) }}
-                  <span class="stats-divider" aria-hidden="true">·</span>
-                  {{ t("browse.author.myPixivCount", { n: profile.mypixiv_count ?? 0 }) }}
-                </p>
-              </div>
-              <div class="author-actions">
-                <slot name="me-actions" />
-                <component
-                  :is="profile.is_followed ? 'md-outlined-button' : 'md-filled-button'"
-                  v-if="String(profile.id) !== authStore.userId"
-                  class="follow-button"
-                  :disabled="followBusy || profileLoading || typeof profile.is_followed !== 'boolean'"
-                  :aria-busy="followBusy"
-                  :aria-pressed="profile.is_followed === true"
-                  :aria-label="t(profile.is_followed ? 'browse.author.unfollow' : 'browse.author.follow')"
-                  :title="t(typeof profile.is_followed !== 'boolean' ? 'browse.author.followUnknown' : profile.is_followed ? 'browse.author.unfollow' : 'browse.author.follow')"
-                  @click="toggleFollow"
-                >{{ t(followBusy ? 'common.loading' : profile.is_followed ? 'browse.author.followed' : 'browse.author.follow') }}</component>
-                <md-outlined-icon-button
-                  class="open-browse"
-                  :aria-label="t('browse.hooks.openInBrowser')"
-                  :title="t('browse.hooks.openInBrowser')"
-                  @click="openInPixiv"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <!-- lucide square-arrow-out-up-right -->
-                    <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
-                    <path d="m21 3-9 9" />
-                    <path d="M15 3h6v6" />
-                  </svg>
-                </md-outlined-icon-button>
+          <div v-else-if="profile" class="card-top">
+            <div class="avatar">
+              <img
+                v-if="!avatarBroken"
+                :src="pxSrc(profile.profile_img)"
+                alt=""
+                @error="avatarBroken = true"
+              />
+              <div v-else class="avatar-fallback">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <!-- lucide circle-user-round -->
+                  <path d="M17.925 20.056a6 6 0 0 0-11.851.001" />
+                  <circle cx="12" cy="11" r="4" />
+                  <circle cx="12" cy="12" r="10" />
+                </svg>
               </div>
             </div>
-
-            <!-- 简介：剥 HTML 纯文本段（链接可点），3 行截断 + 展开/收起 -->
-            <div v-if="bioSegs.length" class="bio-block">
-              <p ref="bioEl" class="bio-text" :class="{ clamped: !bioExpanded }">
-                <template v-for="(seg, i) in bioSegs" :key="i">
-                  <button v-if="seg.kind === 'link'" type="button" class="text-link" @click="openTextLink(router, seg.url, seg.target)">{{ seg.text }}</button>
-                  <template v-else>{{ seg.text }}</template>
-                </template>
+            <div class="card-id">
+              <component :is="isMe ? 'h2' : 'h1'" class="author-name" :title="profile.name">{{ profile.name }}</component>
+              <!-- /ajax/user/{id} 实测不返回 account（2026-10-01），pixiv_id 恒为空 → 隐藏整行 -->
+              <p v-if="profile.pixiv_id" class="author-pixiv-id">@{{ profile.pixiv_id }}</p>
+              <p class="author-stats">
+                {{ t("browse.author.followingCount", { n: profile.following_count ?? 0 }) }}
+                <span class="stats-divider" aria-hidden="true">·</span>
+                {{ t("browse.author.myPixivCount", { n: profile.mypixiv_count ?? 0 }) }}
               </p>
-              <md-text-button v-if="bioOverflow || bioExpanded" class="bio-toggle" @click="toggleBio">
-                {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
-              </md-text-button>
             </div>
-          </template>
+            <div class="author-actions">
+              <slot name="me-actions" />
+              <component
+                :is="profile.is_followed ? 'md-outlined-button' : 'md-filled-button'"
+                v-if="String(profile.id) !== authStore.userId"
+                class="follow-button"
+                :disabled="followBusy || profileLoading || typeof profile.is_followed !== 'boolean'"
+                :aria-busy="followBusy"
+                :aria-pressed="profile.is_followed === true"
+                :aria-label="t(profile.is_followed ? 'browse.author.unfollow' : 'browse.author.follow')"
+                :title="t(typeof profile.is_followed !== 'boolean' ? 'browse.author.followUnknown' : profile.is_followed ? 'browse.author.unfollow' : 'browse.author.follow')"
+                @click="toggleFollow"
+              >{{ t(followBusy ? 'common.loading' : profile.is_followed ? 'browse.author.followed' : 'browse.author.follow') }}</component>
+              <md-outlined-icon-button
+                class="open-browse"
+                :aria-label="t('browse.hooks.openInBrowser')"
+                :title="t('browse.hooks.openInBrowser')"
+                @click="openInPixiv"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <!-- lucide square-arrow-out-up-right -->
+                  <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
+                  <path d="m21 3-9 9" />
+                  <path d="M15 3h6v6" />
+                </svg>
+              </md-outlined-icon-button>
+            </div>
+          </div>
+          <h1 v-else-if="!isMe" class="author-name">{{ t("common.browseAuthorTitle") }}</h1>
         </div>
+        <ListRefreshButton v-if="!isMe" :busy="followBusy || profileLoading || lists[activeTab].loading.value || lists[activeTab].loadingMore.value" @refresh="refresh" />
       </div>
-    </section>
+    </div>
+
+    <div v-if="profileError && !profile" class="card-state" role="alert">
+      <p class="state-text">{{ profileError }}</p>
+      <md-outlined-button @click="loadProfile">{{ t("common.retry") }}</md-outlined-button>
+    </div>
+
+    <!-- 简介随作品滚动，展开时保持顶栏高度。 -->
+    <div v-if="bioSegs.length" class="bio-block">
+      <p ref="bioEl" class="bio-text" :class="{ clamped: !bioExpanded }">
+        <template v-for="(seg, i) in bioSegs" :key="i">
+          <button v-if="seg.kind === 'link'" type="button" class="text-link" @click="openTextLink(router, seg.url, seg.target)">{{ seg.text }}</button>
+          <template v-else>{{ seg.text }}</template>
+        </template>
+      </p>
+      <md-text-button v-if="bioOverflow || bioExpanded" class="bio-toggle" @click="toggleBio">
+        {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
+      </md-text-button>
+    </div>
 
     <!-- ===== 作品区：四类 tab + 排序 + 返填（目标随当前 tab）===== -->
     <div ref="worksBar" class="works-bar">
@@ -465,41 +456,29 @@ defineExpose({
   gap: var(--space-lg);
 }
 
-.browse-list-header {
-  margin-bottom: var(--space-md);
+.author-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-md);
 }
 
-/* ===== 头部信息卡：surface-container 区块，16px 圆角，无阴影（DESIGN.md Overlay-Only Shadow Rule）===== */
-.author-card {
-  margin-top: 0;
-  padding: var(--space-xl);
-  border-radius: 16px;
-  background: var(--md-sys-color-surface-container);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 15%, transparent);
-}
-
-.author-card.is-me {
-  border-color: color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
-  background: color-mix(in srgb, var(--md-sys-color-primary) 3.5%, var(--md-sys-color-surface-container));
-}
-
-.author-heading { display: flex; align-items: flex-start; gap: var(--space-sm); }
-.author-back { margin-top: var(--space-md); }
+.is-sub .author-heading { padding-bottom: 0; }
 .author-profile { flex: 1; min-width: 0; }
 
 .card-top {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
 .avatar {
   flex-shrink: 0;
-  width: 80px;
-  height: 80px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   border: 2px solid var(--surface);
   /* 主色弱色底占位（与 WorkCard 封面占位同源派生） */
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface));
@@ -522,13 +501,13 @@ defineExpose({
 }
 
 .avatar-fallback svg {
-  width: 32px;
-  height: 32px;
+  width: 20px;
+  height: 20px;
   stroke-width: 2;
 }
 
 .card-id {
-  flex: 1;
+  flex: 1 1 calc(4 * var(--space-xl));
   min-width: 0;
 }
 
@@ -538,7 +517,9 @@ defineExpose({
   font-size: 22px;
   font-weight: 700;
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .author-pixiv-id {
@@ -570,7 +551,7 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .open-browse svg {
@@ -580,11 +561,6 @@ defineExpose({
 }
 
 /* ===== 简介块 ===== */
-.bio-block {
-  margin-top: var(--space-md);
-  padding-top: var(--space-sm);
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 12%, transparent);
-}
 .bio-text {
   margin: 0;
   color: var(--ink-muted);
@@ -632,14 +608,11 @@ defineExpose({
 .card-skeleton {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
+  gap: var(--space-sm);
 }
 
 .skeleton-avatar {
-  flex-shrink: 0;
-  width: 72px;
-  height: 72px;
-  border-radius: 999px;
+  border-color: transparent;
 }
 
 .skeleton-lines {
@@ -649,7 +622,7 @@ defineExpose({
 .skeleton-line {
   height: 14px;
   border-radius: 999px;
-  background: var(--md-sys-color-surface);
+  background: var(--md-sys-color-surface-container);
 }
 
 .skeleton-line + .skeleton-line {
@@ -766,15 +739,4 @@ defineExpose({
   overflow-wrap: anywhere;
 }
 
-/* ===== 640px：头部卡内部纵向堆叠 ===== */
-@media (max-width: 640px) {
-  .card-top {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .open-browse {
-    order: 10;
-  }
-}
 </style>

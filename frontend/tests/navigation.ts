@@ -35,6 +35,24 @@ function checkInlineBack(): void {
   assert(button.getAttribute("aria-label") === button.getAttribute("title"), "返回保留一致的可访问名称与悬停提示");
 }
 
+async function checkDock(doc: Document, controls: string[], content: string): Promise<void> {
+  const main = doc.querySelector<HTMLElement>(".app-content")!;
+  const fixed = controls.map((selector) => doc.querySelector(selector)!);
+  const moving = doc.querySelector(content)!;
+  const before = fixed.map((el) => el.getBoundingClientRect().top);
+  const contentTop = moving.getBoundingClientRect().top;
+  main.scrollTo({ top: main.scrollTop + 120, behavior: "instant" });
+  await new Promise(requestAnimationFrame);
+  assert(main.scrollTop > 0 && moving.getBoundingClientRect().top < contentTop, `${doc.location.hash} 正文可以独立滚动（${main.scrollTop}/${main.scrollHeight - main.clientHeight}）`);
+  assert(fixed.every((el, i) => Math.abs(el.getBoundingClientRect().top - before[i]) <= 1), "返回和资料必须留在顶栏");
+}
+
+function setField(doc: Document, selector: string, value: string): void {
+  const input = doc.querySelector<HTMLElement & { value: string }>(selector)!;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 async function run(): Promise<void> {
   await router.isReady();
   assert(!router.options.history.state.back, "请在新标签运行，保证无上游历史");
@@ -142,7 +160,7 @@ async function run(): Promise<void> {
   frame.height = "800";
   document.body.append(frame);
   try {
-    for (const path of ["/browse/search", "/browse/user/100004", "/browse/series/novel/700012"]) {
+    for (const path of ["/browse/search", "/browse/user/100004", "/browse/me", "/browse/series/novel/700012"]) {
       frame.src = `/#${path}`;
       await waitFor(() => frame.contentWindow?.location.hash === `#${path}` && !!frame.contentDocument?.querySelector(".page-back"));
       const doc = frame.contentDocument!;
@@ -155,7 +173,31 @@ async function run(): Promise<void> {
         if (title) title.textContent = "用于验证窄窗口换行的长标题".repeat(10);
         assert(heading.scrollWidth <= heading.clientWidth, "长标题不能挤出返回按钮或造成横向溢出");
       }
+      if (path.startsWith("/browse/user/") || path === "/browse/me") {
+        await waitFor(() => !!doc.querySelector(".author-name[title]") && !!doc.querySelector(".works-pane .work-card"));
+        const name = doc.querySelector(".author-name")!;
+        name.textContent = "用于验证窄窗口省略的长昵称".repeat(10);
+        const heading = name.closest(".author-heading")!;
+        assert(heading.scrollWidth <= heading.clientWidth, "长昵称与资料操作不能撑出资料条");
+        await checkDock(doc, [".page-back", ".author-name", ".open-browse"], ".bio-block");
+      }
     }
+
+    frame.src = "/#/saucenao";
+    await waitFor(() => !!frame.contentDocument?.querySelector(".guide-bar md-text-button:last-child"));
+    const doc = frame.contentDocument!;
+    doc.querySelector<HTMLElement>(".guide-bar md-text-button:last-child")!.click();
+    await waitFor(() => !!doc.querySelector(".settings-dialog[open] #saucenao-api-key"));
+    setField(doc, "#saucenao-api-key", "mock-api-key");
+    doc.querySelector<HTMLElement>(".settings-dialog-footer md-filled-button")!.click();
+    await waitFor(() => !doc.querySelector(".settings-dialog[open]") && !doc.querySelector(".guide-bar"));
+    doc.querySelector<HTMLButtonElement>(".input-card .mode-link")!.click();
+    await waitFor(() => !!doc.querySelector(".url-field"));
+    setField(doc, ".url-field", "https://example.com/image.jpg");
+    await nextTick();
+    doc.querySelector<HTMLElement>(".search-btn")!.click();
+    await waitFor(() => !!doc.querySelector(".result-item"));
+    await checkDock(doc, [".page-back", ".saucenao-heading h1"], ".result-section");
   } finally {
     frame.remove();
   }
@@ -163,7 +205,7 @@ async function run(): Promise<void> {
 
 const result = document.querySelector("#navigation-result")!;
 run().then(() => {
-  result.textContent = "PASS：深链兜底、首页→详情→作者、相关推荐、正文内链跳转与返回、多层返回、query、重定向与新分支";
+  result.textContent = "PASS：深链兜底、首页→详情→作者、相关推荐、正文内链与多层返回、query、重定向、新分支、滚动时顶栏常驻";
   result.setAttribute("data-status", "passed");
 }).catch((error: unknown) => {
   const stack = error instanceof Error ? `\n${error.stack}` : "";

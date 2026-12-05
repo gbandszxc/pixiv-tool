@@ -374,7 +374,9 @@ function onThumbError(index: number): void {
 
 <template>
   <div class="page-view">
-    <div class="page-heading saucenao-heading"><PageBackButton /><h1 class="page-title">{{ t("saucenao.title") }}</h1><HelpTooltip :label="t('saucenao.title')" :text="`${t('saucenao.subtitle')}\n\n${t('saucenao.idleHint')}`" /></div>
+    <div class="app-page-head">
+      <div class="page-heading saucenao-heading"><PageBackButton /><h1 class="page-title">{{ t("saucenao.title") }}</h1><HelpTooltip :label="t('saucenao.title')" :text="`${t('saucenao.subtitle')}\n\n${t('saucenao.idleHint')}`" /></div>
+    </div>
 
     <!-- 输入卡片 v2：卡片本体 = 拖拽热区（任何模式拖拽可用且优先），内部三态切换：
          空态（file 主通道主视觉）/ URL 次级模式 / 已采纳态（预览 + 搜索主 CTA） -->

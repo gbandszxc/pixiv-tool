@@ -5,8 +5,7 @@
  *   browseSession key 整树重挂保证）；
  * - 动作行「编辑资料 / 投稿插画作品」经官方 opener 打开 pixiv 网页（写操作仍在网页端完成，
  *   本应用维持只读 + 跳转的边界）；
- * - 作品 / 收藏 tab、排序、刷新、返回一律复用作者页组件（props 契约 `{ id: number }`），
- *   本页不自带返回键与标题，避免一页两个返回入口。
+ * - 分区标题、返回与刷新在本页顶栏，作者页组件复用资料条、作品 / 收藏 tab 与排序。
  */
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -83,6 +82,10 @@ function openExternal(url: string): void {
 <style scoped>
 .browse-list-header {
   margin-bottom: var(--space-md);
+}
+
+.me-view > .author-view {
+  margin-top: 0;
 }
 
 .btn-icon {
