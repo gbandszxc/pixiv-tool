@@ -183,6 +183,7 @@ async function run(): Promise<void> {
       }
     }
 
+    frame.height = "640";
     frame.src = "/#/saucenao";
     await waitFor(() => !!frame.contentDocument?.querySelector(".guide-bar md-text-button:last-child"));
     const doc = frame.contentDocument!;
@@ -196,8 +197,14 @@ async function run(): Promise<void> {
     setField(doc, ".url-field", "https://example.com/image.jpg");
     await nextTick();
     doc.querySelector<HTMLElement>(".search-btn")!.click();
-    await waitFor(() => !!doc.querySelector(".result-item"));
+    await waitFor(() => doc.querySelectorAll(".result-item").length > 1);
+    const [first, second] = doc.querySelectorAll(".result-item");
+    const cover = first.querySelector(".thumb")!.getBoundingClientRect();
+    assert(first.getBoundingClientRect().top === second.getBoundingClientRect().top, "以图识图结果同排展示多张图片");
+    assert(cover.width > 96 && Math.abs(cover.width - cover.height) <= 1, "结果图片占据整张卡片的方形展示区");
     await checkDock(doc, [".page-back", ".saucenao-heading h1"], ".result-section");
+    first.querySelector<HTMLElement>("md-filled-tonal-button")!.click();
+    await waitFor(() => frame.contentWindow?.location.hash.startsWith("#/browse/work/illust/") === true);
   } finally {
     frame.remove();
   }

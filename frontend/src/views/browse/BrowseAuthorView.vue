@@ -17,7 +17,7 @@ import ListRefreshButton from "../../components/browse/ListRefreshButton.vue";
  *   不显示取消收藏动作 —— 列表项 bookmarkId 是查看者态，UI 不使用）。
  * - 未登录 / 无权限等错误直接展示 api 层归一文案（invokeBrowse 已联动登录弹窗）。
  */
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import "@material/web/iconbutton/outlined-icon-button.js";
@@ -110,7 +110,9 @@ const avatarBroken = ref(false);
 
 // ===== 简介：剥 HTML 为纯文本段（链接段站内跳转/外开）+ 3 行截断 =====
 
-const bioSegs = computed(() => descriptionSegments(profile.value?.comment_html));
+const bioSegs = computed(() => descriptionSegments(profile.value?.comment_html).map((segment) =>
+  segment.kind === "text" ? { ...segment, text: segment.text.replace(/\n(?:[^\S\n]*\n)+/g, "\n") } : segment
+));
 
 const bioExpanded = ref(false);
 const bioOverflow = ref(false);
@@ -129,9 +131,12 @@ function toggleBio(): void {
   if (!bioExpanded.value) void nextTick(measureBio);
 }
 
-function onWindowResize(): void {
-  if (!bioExpanded.value) measureBio();
-}
+watch(bioEl, (el, _, onCleanup) => {
+  if (!el) return;
+  const observer = new ResizeObserver(measureBio);
+  observer.observe(el);
+  onCleanup(() => observer.disconnect());
+});
 
 watch(profile, async () => {
   avatarBroken.value = false;
@@ -288,18 +293,9 @@ function fillActiveTab(): void {
 onMounted(() => {
   void loadProfile();
   ensureStarted("illust");
-  window.addEventListener("resize", onWindowResize, { passive: true });
 });
 
-onActivated(() => {
-  window.addEventListener("resize", onWindowResize, { passive: true });
-  void nextTick(measureBio);
-});
-onDeactivated(() => window.removeEventListener("resize", onWindowResize));
-
-onBeforeUnmount(() => {
-  window.removeEventListener("resize", onWindowResize);
-});
+onActivated(() => { void nextTick(measureBio); });
 
 defineExpose({
   refresh,
@@ -389,15 +385,15 @@ defineExpose({
 
     <!-- 简介随作品滚动，展开时保持顶栏高度。 -->
     <div v-if="bioSegs.length" class="bio-block">
+      <md-text-button v-if="bioOverflow || bioExpanded" class="bio-toggle" :aria-expanded="bioExpanded" @click="toggleBio">
+        {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
+      </md-text-button>
       <p ref="bioEl" class="bio-text" :class="{ clamped: !bioExpanded }">
         <template v-for="(seg, i) in bioSegs" :key="i">
           <button v-if="seg.kind === 'link'" type="button" class="text-link" @click="openTextLink(router, seg.url, seg.target)">{{ seg.text }}</button>
           <template v-else>{{ seg.text }}</template>
         </template>
       </p>
-      <md-text-button v-if="bioOverflow || bioExpanded" class="bio-toggle" @click="toggleBio">
-        {{ bioExpanded ? t("browse.author.collapseBio") : t("browse.author.expandBio") }}
-      </md-text-button>
     </div>
 
     <!-- ===== 作品区：四类 tab + 排序 + 返填（目标随当前 tab）===== -->
@@ -453,7 +449,6 @@ defineExpose({
 .author-view {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
 }
 
 .author-heading {
@@ -561,11 +556,22 @@ defineExpose({
 }
 
 /* ===== 简介块 ===== */
+.bio-block {
+  display: flow-root;
+  width: fit-content;
+  max-width: min(100%, 68ch);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
+  background: var(--md-sys-color-surface-container);
+  font-size: 14px;
+}
+
+.is-sub + .bio-block { margin-top: var(--space-sm); }
+
 .bio-text {
   margin: 0;
   color: var(--ink-muted);
-  font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -601,7 +607,10 @@ defineExpose({
 }
 
 .bio-toggle {
-  margin-left: calc(-1 * var(--space-sm));
+  float: inline-end;
+  margin-block: calc(-1 * var(--space-sm));
+  margin-inline-start: var(--space-sm);
+  margin-inline-end: calc(-1 * var(--space-sm));
 }
 
 /* ===== 头部骨架 / 错误态 ===== */
@@ -659,7 +668,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  margin-top: var(--space-sm);
+  margin-top: var(--space-lg);
 }
 
 .works-tabs {
@@ -696,6 +705,7 @@ defineExpose({
 }
 
 .works-pane {
+  margin-top: var(--space-md);
   min-height: 240px;
 }
 

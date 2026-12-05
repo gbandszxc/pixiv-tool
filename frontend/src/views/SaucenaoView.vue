@@ -341,11 +341,6 @@ function quotaLine(quota: SaucenaoQuota): string {
   });
 }
 
-/** 相似度进度条宽度：0-100 钳制（后端 parseFloat，防御越界值）。 */
-function simPercent(value: number): number {
-  return Math.min(100, Math.max(0, value));
-}
-
 function openResult(item: SaucenaoResult): void {
   if (!item.ext_url) return;
   void openInBrowser(item.ext_url).catch(() => notify(t("saucenao.openFailed")));
@@ -536,60 +531,58 @@ function onThumbError(index: number): void {
         <span v-if="quota" class="quota-line">{{ quotaLine(quota) }}</span>
       </div>
 
-      <div v-for="(item, i) in results" :key="`${i}-${item.index_id}`" class="result-item">
-        <div class="thumb">
-          <img
-            v-if="!brokenThumbs.has(i) && item.thumbnail"
-            class="thumb-img"
-            :src="item.thumbnail"
-            loading="lazy"
-            referrerpolicy="no-referrer"
-            :alt="displayTitle(item)"
-            @error="onThumbError(i)"
-          />
-          <div v-else class="thumb-placeholder" :title="t('saucenao.thumbUnavailable')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <!-- lucide image -->
-              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-              <circle cx="9" cy="9" r="2" />
-              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-            </svg>
+      <ul class="result-grid unified-work-grid">
+        <li v-for="(item, i) in results" :key="`${i}-${item.index_id}`" class="result-item">
+          <div class="thumb">
+            <img
+              v-if="!brokenThumbs.has(i) && item.thumbnail"
+              class="thumb-img"
+              :src="item.thumbnail"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              :alt="displayTitle(item)"
+              @error="onThumbError(i)"
+            />
+            <div v-else class="thumb-placeholder" :title="t('saucenao.thumbUnavailable')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <!-- lucide image -->
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+              </svg>
+            </div>
           </div>
-        </div>
 
-        <div class="item-main">
-          <div class="item-top">
-            <span class="sim-value">{{ item.similarity.toFixed(1) }}%</span>
-            <span v-if="item.is_pixiv" class="source-chip">{{ sourceName(item) }}</span>
-            <span v-else class="source-name" :title="item.index_name">{{ sourceName(item) }}</span>
+          <div class="item-main">
+            <div class="item-top">
+              <span class="sim-value">{{ item.similarity.toFixed(1) }}%</span>
+              <span v-if="item.is_pixiv" class="source-chip">{{ sourceName(item) }}</span>
+              <span v-else class="source-name" :title="item.index_name">{{ sourceName(item) }}</span>
+            </div>
+            <p class="item-title" :title="displayTitle(item)">{{ displayTitle(item) }}</p>
+            <p v-if="authorLine(item)" class="item-author" :title="authorLine(item)">{{ authorLine(item) }}</p>
           </div>
-          <!-- 相似度可视化：数值为准、条作补充，对读屏隐藏 -->
-          <div class="sim-track" aria-hidden="true">
-            <div class="sim-fill" :style="{ width: `${simPercent(item.similarity)}%` }"></div>
-          </div>
-          <p class="item-title" :title="displayTitle(item)">{{ displayTitle(item) }}</p>
-          <p v-if="authorLine(item)" class="item-author" :title="authorLine(item)">{{ authorLine(item) }}</p>
-        </div>
 
-        <div class="item-actions">
-          <md-filled-tonal-button v-if="item.is_pixiv && item.pixiv_id != null" @click="openWork(item)">
-            {{ t("saucenao.inApp") }}
-          </md-filled-tonal-button>
-          <md-icon-button
-            v-if="item.ext_url"
-            :aria-label="t('saucenao.openOriginal')"
-            :title="t('saucenao.openOriginal')"
-            @click="openResult(item)"
-          >
-            <svg class="bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <!-- lucide square-arrow-out-up-right -->
-              <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
-              <path d="m21 3-9 9" />
-              <path d="M15 3h6v6" />
-            </svg>
-          </md-icon-button>
-        </div>
-      </div>
+          <div class="item-actions">
+            <md-filled-tonal-button v-if="item.is_pixiv && item.pixiv_id != null" @click="openWork(item)">
+              {{ t("saucenao.inApp") }}
+            </md-filled-tonal-button>
+            <md-icon-button
+              v-if="item.ext_url"
+              :aria-label="t('saucenao.openOriginal')"
+              :title="t('saucenao.openOriginal')"
+              @click="openResult(item)"
+            >
+              <svg class="bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <!-- lucide square-arrow-out-up-right -->
+                <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
+                <path d="m21 3-9 9" />
+                <path d="M15 3h6v6" />
+              </svg>
+            </md-icon-button>
+          </div>
+        </li>
+      </ul>
     </section>
   </div>
 </template>
@@ -987,6 +980,7 @@ function onThumbError(index: number): void {
 
 .result-section {
   margin-top: var(--space-lg);
+  container-type: inline-size;
 }
 
 .result-head {
@@ -1009,29 +1003,26 @@ function onThumbError(index: number): void {
   color: var(--ink-subtle);
 }
 
+.result-grid {
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .result-item {
   display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-top: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
+  flex-direction: column;
+  min-width: 0;
   border-radius: 16px;
   background: var(--md-sys-color-surface-container);
-  transition: background-color 0.15s ease;
 }
 
-.result-item:hover,
-.result-item:focus-within {
-  background: color-mix(in srgb, var(--md-sys-color-outline) 8%, var(--md-sys-color-surface-container));
-}
-
-/* 统一 96px（8 × space-lg）方形缩略图；衬底兼作透明 PNG 底色，与失败占位块同配方 */
 .thumb {
-  flex: none;
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
+  aspect-ratio: 1;
   overflow: hidden;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
   background: color-mix(in srgb, var(--md-sys-color-outline) 12%, var(--md-sys-color-surface-container));
 }
 
@@ -1039,7 +1030,7 @@ function onThumbError(index: number): void {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .thumb-placeholder {
@@ -1048,7 +1039,6 @@ function onThumbError(index: number): void {
   justify-content: center;
   width: 100%;
   height: 100%;
-  background: color-mix(in srgb, var(--md-sys-color-outline) 12%, var(--md-sys-color-surface-container));
   color: var(--ink-subtle);
 }
 
@@ -1059,13 +1049,12 @@ function onThumbError(index: number): void {
 }
 
 .item-main {
-  flex: 1;
   min-width: 0;
+  padding: var(--space-md) var(--space-md) var(--space-xs);
 }
 
 .item-top {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
 }
@@ -1091,26 +1080,12 @@ function onThumbError(index: number): void {
 }
 
 .source-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   color: var(--ink-muted);
-}
-
-/* 相似度进度条：6px（= space-xs）轨道 + primary 填充，轨道同滑杆 inactive 配方 */
-.sim-track {
-  height: 6px;
-  margin-top: var(--space-xs);
-  border-radius: 999px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent);
-}
-
-.sim-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--md-sys-color-primary);
 }
 
 .item-title {
@@ -1131,10 +1106,15 @@ function onThumbError(index: number): void {
 }
 
 .item-actions {
-  flex: none;
+  --md-filled-tonal-button-leading-space: var(--space-lg);
+  --md-filled-tonal-button-trailing-space: var(--space-lg);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-xxs);
+  margin-top: auto;
+  padding: 0 var(--space-sm) var(--space-sm);
 }
 
 /* 图标动作统一 20px 线性图标（stroke 2，lucide 官方路径），与仓库其他视图一致 */
@@ -1148,16 +1128,6 @@ function onThumbError(index: number): void {
   /* 窄窗口：卡片本体即热区天然纵向，搜索主 CTA 全宽易点；URL 行沿用既有 wrap */
   .search-cta {
     width: 100%;
-  }
-
-  /* 结果条目退化为两行：首行缩略图 + 信息占满剩余宽度，动作按钮整行右对齐换到第二行 */
-  .result-item {
-    flex-wrap: wrap;
-  }
-
-  .item-actions {
-    flex-basis: 100%;
-    justify-content: flex-end;
   }
 }
 </style>
